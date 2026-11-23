@@ -1,0 +1,29 @@
+# 构建产物
+/build/
+/build-release/
+
+# CMake 中间产物
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+compile_commands.json
+*.ninja
+.ninja_deps
+.ninja_log
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+
+# IDE / 编辑器
+.vscode/
+.idea/
+*.user
+*.suo
+
+# 系统文件
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/

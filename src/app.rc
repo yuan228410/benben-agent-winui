@@ -1,0 +1,4 @@
+#include <windows.h>
+
+101 ICON "../assets/app.ico"
+1 RT_MANIFEST "../assets/app.manifest"
