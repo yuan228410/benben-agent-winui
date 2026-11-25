@@ -9,16 +9,25 @@ ApprovalBroker::ApprovalBroker(Notify notify) : notify_(std::move(notify)) {}
 
 ApprovalDecision ApprovalBroker::request(const std::string& tool, const std::string& detail,
                                          std::atomic<bool>& cancelled) {
+    return request(tool, detail, {}, {}, cancelled);
+}
+
+ApprovalDecision ApprovalBroker::request(const std::string& tool, const std::string& detail,
+                                         const std::string& scope,
+                                         const std::string& scopeLabel,
+                                         std::atomic<bool>& cancelled) {
     Notify notify;
     ApprovalRequest request;
+    std::string grantKey;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (approvedForSession_.count(tool) != 0) return ApprovalDecision::AllowOnce;
+        grantKey = scope.empty() ? tool : tool + "\n" + scope;
+        if (approvedForSession_.count(grantKey) != 0) return ApprovalDecision::AllowOnce;
         pendingId_ = nextId_++;
         pending_ = true;
         decision_ = ApprovalDecision::Deny;
         notify = notify_;
-        request = ApprovalRequest{pendingId_, tool, detail};
+        request = ApprovalRequest{pendingId_, tool, detail, scope, scopeLabel};
     }
     if (notify) notify(request);
 
@@ -33,7 +42,7 @@ ApprovalDecision ApprovalBroker::request(const std::string& tool, const std::str
     }
     const ApprovalDecision decision = decision_;
     if (decision == ApprovalDecision::AllowSession) {
-        approvedForSession_.insert(tool);
+        approvedForSession_.insert(grantKey);
     }
     pendingId_ = 0;
     return decision;

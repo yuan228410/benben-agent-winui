@@ -547,6 +547,7 @@ struct ApprovalPayload {
     uint64_t id = 0;
     std::string tool;
     std::string detail;
+    std::string scopeLabel;
 };
 
 std::wstring runsText(const std::vector<RichRun>& runs) {
@@ -15681,7 +15682,8 @@ void AppWindow::createRuntimeServices(SessionRuntime& runtime) {
         },
         [this, id](const app::ApprovalRequest& request) {
             auto* payload =
-                new ApprovalPayload{id, request.id, request.tool, request.detail};
+                new ApprovalPayload{id, request.id, request.tool, request.detail,
+                                    request.scopeLabel};
             if (!::PostMessageW(hwnd_, kApprovalMessage, 0,
                                 reinterpret_cast<LPARAM>(payload))) {
                 delete payload;
@@ -17406,6 +17408,7 @@ void AppWindow::onApprovalRequest(LPARAM lParam) {
     core::logInfo("approval requested: " + payload->tool);
     approvalTool_ = core::toWide(payload->tool);
     approvalDetail_ = core::toWide(payload->detail);
+    approvalScopeLabel_ = core::toWide(payload->scopeLabel);
     settingsOpen_ = false;
     closePrompt_ = false;
     updateChildVisibility();
@@ -17451,7 +17454,11 @@ void AppWindow::paintApproval() {
     drawTextIn(approvalDetail_, 11, true, inset(approvalDetailBox_, S(10)),
                theme_.text, HAlign::Left, VAlign::Top, true);
     renderer_.popClip();
-    drawTextIn(L"允许一次仅本次；本会话允许会记住该工具", 10, false,
+    const std::wstring scopeHint =
+        approvalScopeLabel_.empty()
+            ? L"允许一次仅本次；本会话允许会记住该工具"
+            : L"允许一次仅本次；本会话允许仅记住" + approvalScopeLabel_;
+    drawTextIn(scopeHint, 10, false,
                R(approvalDetailBox_.left, approvalDetailBox_.bottom + S(8),
                  approvalDetailBox_.right, approvalDetailBox_.bottom + S(26)),
                theme_.faint, HAlign::Left, VAlign::Middle);

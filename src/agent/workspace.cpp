@@ -15,6 +15,7 @@
 #include <system_error>
 #include <vector>
 
+#include "agent/repo_map.hpp"
 #include "core/text_edit.hpp"
 #include "core/utf8.hpp"
 
@@ -37,7 +38,11 @@ namespace {
 
 constexpr size_t kMaxReadBytes = 8u * 1024u * 1024u;
 constexpr size_t kMaxWriteBytes = 4u * 1024u * 1024u;
-constexpr int kMaxFileLines = 400;
+constexpr int kMaxFileLines = 2000;
+// Byte budget for one read result. Shared with the tool layer so that
+// read_file and read_files truncate at the same size.
+constexpr size_t kMaxOutputBytes = 256u * 1024u;
+constexpr int kDefaultFileLines = 600;
 constexpr int kMaxListEntries = 500;
 constexpr int kMaxGlobEntries = 1000;
 constexpr size_t kSearchFileBytes = 1024u * 1024u;
@@ -359,7 +364,8 @@ std::string Workspace::readFile(const std::string& path, int offset, int limit,
         error = "offset is past the end of the file";
         return {};
     }
-    const int count = limit <= 0 ? kMaxFileLines : std::min(limit, kMaxFileLines);
+    const int count = limit <= 0 ? kDefaultFileLines
+                                 : std::min(limit, kMaxFileLines);
     const int end = std::min(total, start - 1 + count);
     std::ostringstream output;
     int line = 0;
@@ -387,6 +393,33 @@ std::string Workspace::readFile(const std::string& path, int offset, int limit,
         output << "... (" << (total - end) << " more lines, use offset/limit)\n";
     }
     return output.str();
+}
+
+std::string Workspace::outlineFile(const std::string& path, int maxEntries,
+                                  std::string& error, const Progress& progress) const {
+    error.clear();
+    if (progress.expired()) {
+        error = "operation timed out";
+        return {};
+    }
+    std::filesystem::path file;
+    if (!resolve(path, false, file, error)) return {};
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(file, ec)) {
+        error = "not a file";
+        return {};
+    }
+    std::string bytes;
+    if (!readWholeFile(file, bytes, error)) return {};
+    if (hasBinaryContent(bytes)) {
+        error = "binary file is not supported";
+        return {};
+    }
+    if (!ensureUtf8(bytes)) {
+        error = "cannot decode file";
+        return {};
+    }
+    return buildOutlineFromText(bytes, maxEntries);
 }
 
 std::string Workspace::writeFile(const std::string& path, const std::string& content,

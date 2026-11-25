@@ -567,6 +567,96 @@ bool EditCheckpointStore::undoLatestLocal(const Workspace& workspace,
     return true;
 }
 
+bool EditCheckpointStore::restorePathsLocal(const Workspace& workspace,
+                                           const std::vector<std::string>& paths,
+                                           std::string& error) {
+    if (pendingId_.empty()) {
+        error = "no pending checkpoint";
+        return false;
+    }
+    Checkpoint checkpoint;
+    if (!loadCheckpoint(pendingId_, checkpoint, error)) return false;
+    for (const auto& wanted : paths) {
+        const Entry* entry = nullptr;
+        for (const auto& candidate : checkpoint.entries) {
+            if (candidate.path == wanted) {
+                entry = &candidate;
+                break;
+            }
+        }
+        if (entry == nullptr) continue;
+        fs::path target;
+        if (!workspace.resolve(entry->path, true, target, error)) return false;
+        if (!removePath(target, error)) return false;
+        if (!entry->existed) continue;
+        const fs::path backup =
+            fs::path(root_) / ("session-" + stableHash(sessionId_)) / pendingId_ /
+            "files" / entry->backup;
+        if (!restorePath(backup, target, entry->directory, error)) return false;
+    }
+    return true;
+}
+
+bool EditCheckpointStore::restorePathsRemote(
+    RemoteWorkspace& workspace, const std::vector<std::string>& paths,
+    std::string& error, const std::atomic<bool>* cancelled) {
+    if (ssh_ == nullptr) {
+        error = "SSH is not available for checkpoint";
+        return false;
+    }
+    if (pendingId_.empty()) {
+        error = "no pending checkpoint";
+        return false;
+    }
+    Checkpoint checkpoint;
+    if (!loadCheckpoint(pendingId_, checkpoint, error)) return false;
+    for (const auto& wanted : paths) {
+        const Entry* entry = nullptr;
+        for (const auto& candidate : checkpoint.entries) {
+            if (candidate.path == wanted) {
+                entry = &candidate;
+                break;
+            }
+        }
+        if (entry == nullptr) continue;
+        std::string target;
+        if (!workspace.resolve(entry->path, target, error)) return false;
+        std::string currentStat;
+        std::string statError;
+        if (ssh_->sftpStat(workspace.hostId(), target, currentStat, statError,
+                           origin_)) {
+            const std::string removed =
+                workspace.remove(entry->path, true, error, cancelled);
+            (void)removed;
+            if (!error.empty()) return false;
+        } else if (!isMissingError(statError)) {
+            error = statError.empty() ? "cannot inspect remote path" : statError;
+            return false;
+        }
+        if (!entry->existed) continue;
+        const fs::path backup =
+            fs::path(root_) / ("session-" + stableHash(sessionId_)) / pendingId_ /
+            "files" / entry->backup;
+        const std::string backupUtf8 = pathToUtf8(backup);
+        if (entry->directory) {
+            if (!ssh_->sftpUploadRecursive(workspace.hostId(), backupUtf8, target,
+                                           error, {}, origin_, cancelled)) {
+                return false;
+            }
+        } else {
+            if (!ensureRemoteParent(*ssh_, workspace.hostId(), target, origin_,
+                                    error)) {
+                return false;
+            }
+            if (!ssh_->sftpUpload(workspace.hostId(), backupUtf8, target, error,
+                                  {}, origin_, cancelled)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 bool EditCheckpointStore::undoLatestRemote(RemoteWorkspace& workspace,
                                            std::string& summary,
                                            std::string& error,

@@ -33,6 +33,12 @@
 namespace agent {
 namespace {
 
+// Byte budget for one read result. Kept in sync with agent_service.cpp so a
+// read is never cut in two places.
+constexpr size_t kMaxReadOutputBytes = 256u * 1024u;
+constexpr int kMaxReadLines = 2000;
+constexpr int kDefaultReadLines = 600;
+
 std::string stringArg(const core::Json& args, const char* key,
                       const std::string& fallback = {}) {
     if (const core::Json* value = args.find(key);
@@ -380,7 +386,8 @@ core::Json runCommandParameters() {
     core::Json timeout = core::Json::makeObject();
     timeout.set("type", core::Json("integer"));
     timeout.set("description",
-                core::Json("Maximum foreground wait in seconds, 1-600."));
+                core::Json("Maximum foreground wait in seconds, 1-600. The call waits up to "
+                           "this long and auto-backgrounds anything longer."));
 
     core::Json background = core::Json::makeObject();
     background.set("type", core::Json("boolean"));
@@ -437,11 +444,15 @@ std::vector<domain::ToolSpec> builtinSchemas() {
         domain::ToolSpec{"read_file",
                          "Read a text file inside the workspace, with line numbers.",
                          core::Json::parse(
-                             R"({"type":"object","properties":{"path":{"type":"string","description":"File path relative to the workspace root."},"offset":{"type":"integer","description":"First line to read, 1-based. Default 1."},"limit":{"type":"integer","description":"Maximum number of lines. Default and max 400."}},"required":["path"]})")},
+                             R"({"type":"object","properties":{"path":{"type":"string","description":"File path relative to the workspace root."},"offset":{"type":"integer","description":"First line to read, 1-based. Default 1."},"limit":{"type":"integer","description":"Maximum number of lines. Default 600, max 2000."}},"required":["path"]})")},
         domain::ToolSpec{"read_files",
-                         "Read several text files in one call. Use this instead of repeated read_file calls.",
+                         "Read several text files in one call, sharing one total line budget. Use this instead of repeated read_file calls.",
                          core::Json::parse(
-                             R"({"type":"object","properties":{"paths":{"type":"array","items":{"type":"string"},"description":"File paths relative to the workspace root. Maximum 12."},"offset":{"type":"integer","description":"First line for every file, 1-based. Default 1."},"limit":{"type":"integer","description":"Maximum lines per file. Default 200, max 400."}},"required":["paths"]})")},
+                             R"({"type":"object","properties":{"paths":{"type":"array","items":{"type":"string"},"description":"File paths relative to the workspace root. Maximum 12."},"offset":{"type":"integer","description":"First line for every file, 1-based. Default 1."},"lines":{"type":"integer","description":"Total line budget split evenly across all files. Default 3000, max 6000."},"limit":{"type":"integer","description":"Explicit per-file line cap; overrides the shared budget when set. Max 2000."}},"required":["paths"]})")},
+        domain::ToolSpec{"file_outline",
+                         "List the declaration skeleton of a file (classes, functions, methods) with line numbers, without reading the body. Use this before reading a large file.",
+                         core::Json::parse(
+                             R"({"type":"object","properties":{"path":{"type":"string","description":"File path relative to the workspace root."},"max_entries":{"type":"integer","description":"Maximum declarations to list. Default 200, max 1000."}},"required":["path"]})")},
         domain::ToolSpec{"search",
                          "Search file contents with a regex inside the workspace. Uses Git-visible files when available and skips common build directories.",
                          core::Json::parse(
@@ -588,7 +599,8 @@ std::string builtinCategory(const std::string& name) {
     if (name == "list_dir" || name == "read_file" || name == "search" ||
         name == "glob" || name == "write_file" || name == "edit_file" ||
         name == "file_info" || name == "delete_path" || name == "move_path" ||
-        name == "copy_path" || name == "archive_extract") {
+        name == "copy_path" || name == "archive_extract" ||
+        name == "file_outline") {
         return "文件与归档";
     }
     if (name == "list_shells" || name == "run_command" || name == "list_jobs" ||
@@ -1299,7 +1311,7 @@ ToolRegistry::ToolRegistry() {
                          const int requested =
                              std::max(1, std::min(intArg(args, "timeout_seconds", 60), 600));
                          const int waitSeconds =
-                             std::min(15, std::min(remaining, requested));
+                             std::max(1, std::min(remaining, requested));
                          std::string jobError;
                          const std::string jobId = selectedShell.startBackground(
                              workingDirectory, command, jobError);
@@ -1474,25 +1486,52 @@ ToolRegistry::ToolRegistry() {
                                  }
                              }
                          }
+                         std::vector<std::string> written;
                          for (const auto& path : order) {
                              const std::string& content = contents[path];
+                             bool failed = false;
                              if (context.remote != nullptr) {
                                  const std::string output = context.remote->writeFile(
                                      path, content, error, &context.cancelled);
-                                 if (!error.empty()) {
-                                     return {false, "error: " + error};
-                                 }
                                  (void)output;
+                                 failed = !error.empty();
                              } else {
                                  const Progress progress{&context.cancelled,
                                                          context.deadline};
                                  const std::string output = context.workspace.writeFile(
                                      path, content, error, progress);
-                                 if (!error.empty()) {
-                                     return {false, "error: " + error};
-                                 }
                                  (void)output;
+                                 failed = !error.empty();
                              }
+                             if (failed) {
+                                 // Roll back the files already written so a
+                                 // multi-file edit never lands half applied.
+                                 std::string rollbackError;
+                                 bool rolledBack = false;
+                                 if (context.checkpoints != nullptr) {
+                                     rolledBack = context.remote != nullptr
+                                         ? context.checkpoints->restorePathsRemote(
+                                               *context.remote, written, rollbackError,
+                                               &context.cancelled)
+                                         : context.checkpoints->restorePathsLocal(
+                                               context.workspace, written, rollbackError);
+                                 }
+                                 std::string message = "error: " + error;
+                                 if (rolledBack) {
+                                     message += "; rolled back " +
+                                                std::to_string(written.size()) +
+                                                " file(s)";
+                                 } else if (!rollbackError.empty()) {
+                                     message += "; rollback failed: " + rollbackError +
+                                                " (use undo_edit to restore)";
+                                 } else {
+                                     message +=
+                                         "; no checkpoint available, use undo_edit "
+                                         "to restore";
+                                 }
+                                 return {false, std::move(message)};
+                             }
+                             written.push_back(path);
                          }
                          return {true, "applied " + std::to_string(edits.size()) +
                                             " patch(es), " +
@@ -2059,19 +2098,51 @@ ToolRegistry::ToolRegistry() {
                          if (context.remote != nullptr) {
                              output = context.remote->readFile(
                                  path, intArg(args, "offset", 1),
-                                 intArg(args, "limit", 400), error,
+                                 intArg(args, "limit", kDefaultReadLines), error,
                                  &context.cancelled);
                          } else {
                              const Progress progress{&context.cancelled,
                                                      context.deadline};
                              output = context.workspace.readFile(
                                  path, intArg(args, "offset", 1),
-                                 intArg(args, "limit", 400), error, progress);
+                                 intArg(args, "limit", kDefaultReadLines), error,
+                                 progress);
                          }
-                         return {error.empty(), error.empty() ? std::move(output)
-                                                              : "error: " + error};
+                         if (!error.empty()) return {false, "error: " + error};
+                         if (output.size() > kMaxReadOutputBytes) {
+                             output = truncate(output, kMaxReadOutputBytes);
+                             output += "\n... (read_file truncated at 256KB; use "
+                                      "offset to continue)\n";
+                         }
+                         return {true, std::move(output)};
                      },
                      {}});
+            continue;
+        }
+        if (spec.name == "file_outline") {
+            add(Tool{spec.name, spec.description, spec.parameters, false,
+                     [](const core::Json& args, ToolContext& context) -> ToolResult {
+                         const std::string path = stringArg(args, "path");
+                         if (path.empty()) return {false, "error: path is required"};
+                         const int maxEntries =
+                             std::max(10, std::min(intArg(args, "max_entries", 200), 1000));
+                         std::string error;
+                         std::string output;
+                         if (context.remote != nullptr) {
+                             output = context.remote->outlineFile(
+                                 path, maxEntries, error, &context.cancelled);
+                         } else {
+                             const Progress progress{&context.cancelled,
+                                                     context.deadline};
+                             output = context.workspace.outlineFile(
+                                 path, maxEntries, error, progress);
+                         }
+                         if (!error.empty()) return {false, "error: " + error};
+                         return {true, "===== " + path + " =====\n" + output};
+                     },
+                     [](const core::Json& args) {
+                         return "path: " + stringArg(args, "path");
+                     }});
             continue;
         }
         if (spec.name == "read_files") {
@@ -2083,9 +2154,17 @@ ToolRegistry::ToolRegistry() {
                              return {false, "error: paths must be a non-empty array"};
                          }
                          const int offset = std::max(1, intArg(args, "offset", 1));
-                         const int limit =
-                             std::max(1, std::min(intArg(args, "limit", 200), 400));
                          const size_t maxFiles = 12;
+                         const int explicitLimit = intArg(args, "limit", 0);
+                         const int totalBudget =
+                             std::max(120, std::min(intArg(args, "lines", 3000), 6000));
+                         const int requestedFiles = static_cast<int>(
+                             std::min<size_t>(paths->array().size(), maxFiles));
+                         const int limit =
+                             explicitLimit > 0
+                                 ? std::max(1, std::min(explicitLimit, kMaxReadLines))
+                                 : std::max(80, totalBudget /
+                                                    std::max(1, requestedFiles));
                          std::string output;
                          bool failed = false;
                          size_t count = 0;
@@ -2119,8 +2198,10 @@ ToolRegistry::ToolRegistry() {
                                  output += body;
                                  if (body.empty() || body.back() != '\n') output += "\n";
                              }
-                             if (output.size() >= 96u * 1024u) {
-                                 output += "... (output limit reached)\n";
+                             if (output.size() >= kMaxReadOutputBytes) {
+                                 output += "\n... (read_files truncated at 256KB; "
+                                          "use read_file with offset/limit for the "
+                                          "rest of the files)\n";
                                  break;
                              }
                          }

@@ -41,7 +41,8 @@ inline std::vector<std::string> defaultPlanModeTools() {
             "http_fetch",    "ssh_list_hosts",  "ssh_inspect",    "sftp_list",
             "sftp_stat",     "sftp_read",      "list_jobs",      "job_output",
             "search_memory", "load_skill",     "csv_query",      "ics_agenda",
-            "todo_write",    "scratch_file",   "delegate",       "inspect_image"};
+            "todo_write",    "scratch_file",   "delegate",       "inspect_image",
+            "file_outline"};
 }
 
 }  // namespace domain

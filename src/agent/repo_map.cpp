@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <filesystem>
 #include <mutex>
 #include <set>
@@ -130,6 +131,252 @@ std::string buildRemoteRepoMap(SshManager& ssh, const std::string& hostId,
                        : "repository map:\n" + output;
     rememberMap(key, result);
     return result;
+}
+
+namespace {
+
+bool startsWithWord(const std::string& text, const char* word) {
+    const size_t length = std::strlen(word);
+    if (text.size() < length) return false;
+    if (text.compare(0, length, word) != 0) return false;
+    if (text.size() == length) return true;
+    const char next = text[length];
+    return next == ' ' || next == '\t' || next == '<' || next == '(' ||
+           next == ':' || next == '*';
+}
+
+bool startsWithControlKeyword(const std::string& text) {
+    static const char* const kControl[] = {
+        "if",   "for",     "while",   "switch",  "catch",  "return",
+        "else", "do",      "try",     "throw",   "new",    "delete",
+        "using", "lock",   "assert",  "sizeof",  "decltype", "alignof",
+        "static_assert", "elif", "with", "match", "case", "goto",
+        "break", "continue", "yield", "await", "raise", "except",
+        "default", "printf", "fprintf", "sprintf", "snprintf"};
+    for (const char* word : kControl) {
+        if (startsWithWord(text, word)) return true;
+    }
+    return false;
+}
+
+// True when the opening parenthesis of a parameter list appears at template
+// depth zero. Field declarations such as std::function<void(int)> f; only
+// contain parentheses inside template arguments and are not declarations.
+bool topLevelOpenParen(const std::string& text, size_t& position) {
+    int depth = 0;
+    for (size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (c == '<' && (i == 0 || text[i - 1] != '-')) {
+            ++depth;
+        } else if (c == '>' && (i == 0 || text[i - 1] != '-')) {
+            if (depth > 0) --depth;
+        } else if (c == '(') {
+            if (depth == 0) {
+                position = i;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// True when the line ends with a token that wraps a declaration onto the next
+// line, so the following line must not be treated as its own declaration.
+bool lineContinues(const std::string& raw) {
+    size_t end = raw.size();
+    while (end > 0 &&
+           (raw[end - 1] == ' ' || raw[end - 1] == '\t' || raw[end - 1] == '\r')) {
+        --end;
+    }
+    if (end == 0) return false;
+    const char last = raw[end - 1];
+    return last == ',' || last == '(' || last == '=' || last == '+' ||
+           last == '|' || last == '&' || last == '<' || last == '?' ||
+           last == '\\';
+}
+
+// Declaration line heuristic shared by C/C++, C#, Java, Go, Rust and Python.
+bool outlineDeclarationLine(const std::string& trimmed) {
+    if (trimmed.size() < 3 || trimmed.size() > 240) return false;
+    const char first = trimmed[0];
+    if (first == '#' || first == '@' || first == '*' || first == '/' ||
+        first == '<' || first == ';' || first == '"' || first == '\'' ||
+        first == '-' || first == '[' || first == '{' || first == '}' ||
+        first == ')' || first == '.') {
+        return false;
+    }
+    size_t paren = 0;
+    const bool hasParen = topLevelOpenParen(trimmed, paren);
+    static const char* const kKeywords[] = {
+        "class",     "struct",    "enum",     "union",     "namespace",
+        "interface", "trait",     "impl",     "mod",       "template",
+        "def",       "func",      "function", "fn",        "proc",
+        "type",      "typedef",   "protocol", "extension", "record",
+        "module",    "public",    "private",  "protected", "internal",
+        "virtual",   "static",    "extern",   "inline",    "constexpr",
+        "abstract",  "sealed",    "override", "pub",       "unsafe",
+        "export",    "operator",  "sub",      "macro"};
+    for (const char* word : kKeywords) {
+        if (!startsWithWord(trimmed, word)) continue;
+        // Access specifiers ("public:") and plain field declarations carry no
+        // structure information.
+        if (!hasParen && (trimmed.back() == ':' || trimmed.back() == ';')) {
+            return false;
+        }
+        return true;
+    }
+    if (startsWithControlKeyword(trimmed)) return false;
+    if (!hasParen) return false;
+    if (trimmed.find('=') < paren) return false;  // assignment or lambda binding
+    const char last = trimmed.back();
+    return last == '{' || last == ';' || last == ')' || last == '(';
+}
+
+// Net brace delta of a line, ignoring string literals and line comments.
+int braceDelta(const std::string& raw) {
+    int delta = 0;
+    bool inString = false;
+    bool inChar = false;
+    for (size_t i = 0; i < raw.size(); ++i) {
+        const char c = raw[i];
+        if (inString || inChar) {
+            if (c == '\\') {
+                ++i;
+            } else if (inString && c == '"') {
+                inString = false;
+            } else if (inChar && c == '\'') {
+                inChar = false;
+            }
+            continue;
+        }
+        if (c == '/' && i + 1 < raw.size() && raw[i + 1] == '/') break;
+        if (c == '"') {
+            inString = true;
+        } else if (c == '\'') {
+            inChar = true;
+        } else if (c == '{') {
+            ++delta;
+        } else if (c == '}') {
+            --delta;
+        }
+    }
+    return delta;
+}
+
+// True when the keyword line opens a scope that still holds declarations
+// (namespace, class, enum, ...), as opposed to a function body.
+bool opensStructureBody(const std::string& trimmed) {
+    static const char* const kScopes[] = {
+        "class",   "struct",    "enum",    "union",   "namespace",
+        "interface", "trait",   "impl",    "mod",     "protocol",
+        "extension", "record",  "module",  "object"};
+    for (const char* word : kScopes) {
+        if (startsWithWord(trimmed, word)) return true;
+    }
+    return false;
+}
+
+}  // namespace
+
+std::string buildOutlineFromText(const std::string& content, int maxEntries) {
+    const size_t probe = std::min<size_t>(content.size(), 4096);
+    for (size_t i = 0; i < probe; ++i) {
+        if (content[i] == '\0') return "outline: binary file is not supported\n";
+    }
+    const int limit = std::max(10, std::min(maxEntries, 1000));
+    std::string entries;
+    int declarations = 0;
+    int lineNumber = 0;
+    size_t position = 0;
+    int depth = 0;
+    int functionBodyDepth = -1;
+    bool truncated = false;
+    bool continuation = false;
+    bool pendingFunctionBody = false;
+    std::string headerLine;
+    while (position <= content.size()) {
+        const size_t next = content.find('\n', position);
+        const size_t lineEnd = next == std::string::npos ? content.size() : next;
+        const std::string raw = content.substr(position, lineEnd - position);
+        size_t lineStart = position;
+        size_t contentEnd = lineEnd;
+        if (contentEnd > lineStart && content[contentEnd - 1] == '\r') --contentEnd;
+        ++lineNumber;
+        size_t indent = 0;
+        while (lineStart < contentEnd &&
+               (content[lineStart] == ' ' || content[lineStart] == '\t')) {
+            indent += content[lineStart] == '\t' ? 4 : 1;
+            ++lineStart;
+        }
+        std::string trimmed = content.substr(lineStart, contentEnd - lineStart);
+        while (!trimmed.empty() &&
+               (trimmed.back() == ' ' || trimmed.back() == '\t')) {
+            trimmed.pop_back();
+        }
+        const int delta = braceDelta(raw);
+
+        // Inside a function body only braces matter: statements are not part of
+        // the declaration skeleton, however much they look like declarations.
+        if (functionBodyDepth >= 0) {
+            depth += delta;
+            if (depth < functionBodyDepth) functionBodyDepth = -1;
+            continuation = false;
+            pendingFunctionBody = false;
+            if (next == std::string::npos) break;
+            position = next + 1;
+            continue;
+        }
+
+        const bool opensBrace = delta > 0 && !trimmed.empty() && trimmed.back() == '{';
+
+        // Allman style: a lone brace on the line after a function header.
+        if (pendingFunctionBody && trimmed == "{") {
+            functionBodyDepth = depth + 1;
+            pendingFunctionBody = false;
+            depth += delta;
+            continuation = false;
+            if (next == std::string::npos) break;
+            position = next + 1;
+            continue;
+        }
+
+        const bool declaration = !continuation && outlineDeclarationLine(trimmed);
+        if (declaration) {
+            if (declarations >= limit) {
+                truncated = true;
+                break;
+            }
+            entries += std::to_string(lineNumber);
+            entries += ": ";
+            entries.append(std::min<size_t>(indent, 8), ' ');
+            entries += trimmed;
+            entries += '\n';
+            ++declarations;
+            if (!opensStructureBody(trimmed)) {
+                if (opensBrace) {
+                    functionBodyDepth = depth + 1;
+                } else if (trimmed.back() == ')') {
+                    pendingFunctionBody = true;
+                }
+            }
+        } else if (continuation && opensBrace) {
+            // Declaration wrapped across lines (multi-line signature): the body
+            // starts here unless the header opened a class-like scope.
+            if (!opensStructureBody(headerLine)) functionBodyDepth = depth + 1;
+        }
+        if (!continuation && !trimmed.empty()) headerLine = trimmed;
+        continuation = lineContinues(raw);
+        depth += delta;
+        if (next == std::string::npos) break;
+        position = next + 1;
+    }
+    if (declarations == 0) return "outline: no declarations found\n";
+    std::string out = "declarations: " + std::to_string(declarations);
+    if (truncated) out += " (truncated at " + std::to_string(limit) +
+                          ", raise max_entries for more)";
+    out += "\n";
+    out += entries;
+    return out;
 }
 
 }

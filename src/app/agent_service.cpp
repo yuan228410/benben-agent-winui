@@ -1,6 +1,7 @@
 #include "app/agent_service.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <exception>
 #include <filesystem>
@@ -29,6 +30,9 @@ namespace {
 constexpr int kDefaultMaxSteps = 25;
 constexpr int kToolTimeoutSeconds = 300;
 constexpr int kCommandTimeoutSeconds = 600;
+// Byte budget for one tool result. Kept in sync with the read tools so a
+// truncated read is reported by the read tool itself, not silently cut here.
+constexpr size_t kMaxToolResultBytes = 256u * 1024u;
 
 void mergeUsage(domain::Usage& total, const domain::Usage& step) {
     total.promptTokens += step.promptTokens;
@@ -42,8 +46,41 @@ bool isRemoteTool(const std::string& name) {
            name == "ssh_service_action" || name.rfind("sftp_", 0) == 0;
 }
 
+// First word of a shell command, used to scope a session approval to one
+// program. Returns an empty string for commands that do not start with a
+// plain program name.
+std::string commandProgram(const std::string& command) {
+    size_t position = 0;
+    while (position < command.size() &&
+           std::isspace(static_cast<unsigned char>(command[position]))) {
+        ++position;
+    }
+    const size_t start = position;
+    while (position < command.size() &&
+           !std::isspace(static_cast<unsigned char>(command[position]))) {
+        ++position;
+    }
+    std::string program = command.substr(start, position - start);
+    // Strip a leading path so that "C:\tools\git.exe" and "git" share a scope.
+    const size_t slash = program.find_last_of("/\\");
+    if (slash != std::string::npos) program = program.substr(slash + 1);
+    if (program.size() > 4 && program.compare(program.size() - 4, 4, ".exe") == 0) {
+        program = program.substr(0, program.size() - 4);
+    }
+    if (program.empty()) return {};
+    // Only plain program names are safe to remember.
+    for (const char c : program) {
+        const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                        (c >= '0' && c <= '9') || c == '_' || c == '-' ||
+                        c == '.' || c == '+';
+        if (!ok) return {};
+    }
+    return program;
+}
+
 bool isParallelReadTool(const std::string& name) {
     return name == "list_dir" || name == "read_file" || name == "read_files" ||
+           name == "file_outline" ||
            name == "search" || name == "glob" || name == "file_info" ||
            name == "git_status" || name == "git_diff" || name == "git_log" ||
            name == "git_show" || name == "git_blame" || name == "project_info" ||
@@ -551,7 +588,6 @@ void AgentService::run(domain::Connection connection, std::vector<domain::Messag
             } catch (...) {
                 message.content = "error: tool failed with an unknown exception";
             }
-            constexpr size_t kMaxToolResultBytes = 128u * 1024u;
             if (message.content.size() > kMaxToolResultBytes) {
                 size_t cut = message.content.rfind('\n', kMaxToolResultBytes);
                 if (cut == std::string::npos) cut = kMaxToolResultBytes;
@@ -592,6 +628,7 @@ void AgentService::run(domain::Connection connection, std::vector<domain::Messag
                 const std::string detail = agent::ToolRegistry::instance().approvalDetail(
                     call.name, call.arguments);
                 std::string approvalScope = call.name;
+                std::string approvalScopeLabel;
                 if (call.name == "ssh_exec" || call.name == "ssh_inspect" ||
                     call.name == "ssh_service_action" ||
                     call.name.rfind("sftp_", 0) == 0) {
@@ -602,11 +639,30 @@ void AgentService::run(domain::Connection connection, std::vector<domain::Messag
                         if (const core::Json* host = args.find("host");
                             host != nullptr && host->isString()) {
                             approvalScope += ":" + host->string();
+                            approvalScopeLabel = "该主机";
+                        }
+                    }
+                } else if (call.name == "run_command") {
+                    // Remembering the tool alone would exempt every later
+                    // command, so narrow the grant to the command program.
+                    std::string parseError;
+                    const core::Json args =
+                        core::Json::parse(call.arguments, &parseError);
+                    if (parseError.empty() && args.isObject()) {
+                        if (const core::Json* command = args.find("command");
+                            command != nullptr && command->isString()) {
+                            const std::string program = commandProgram(
+                                command->string());
+                            if (!program.empty()) {
+                                approvalScope += ":" + program;
+                                approvalScopeLabel = program + " 命令";
+                            }
                         }
                     }
                 }
                 const ApprovalDecision decision =
-                    approval_.request(approvalScope, detail, cancelled_);
+                    approval_.request(approvalScope, detail, approvalScope,
+                                      approvalScopeLabel, cancelled_);
                 if (cancelled_.load()) {
                     flushReads();
                     ChatEvent event;

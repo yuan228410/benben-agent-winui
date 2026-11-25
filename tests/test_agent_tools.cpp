@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1063,6 +1064,34 @@ int testEditCheckpoints() {
     CHECK(workspace.readFile("atomic.txt", 1, 10, error).find("one") !=
           std::string::npos);
 
+    // A write that fails while writing the second file must roll back the
+    // first one, so the multi-file edit never lands half applied.
+    CHECK(!workspace.writeFile("lock/first.txt", "keep\n", error).empty());
+    CHECK(!workspace.writeFile("lock/second.txt", "keep2\n", error).empty());
+    {
+        // Lock the second file for reading and writing but not for deletion,
+        // so the atomic replace in writeFile fails while reads still work.
+        const std::wstring locked = std::filesystem::path(root) / L"lock" / L"second.txt";
+        HANDLE handle = ::CreateFileW(locked.c_str(), GENERIC_READ,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        CHECK(handle != INVALID_HANDLE_VALUE);
+        const agent::ToolResult partial = agent::ToolRegistry::instance().execute(
+            "apply_patch",
+            R"({"patches":[{"path":"lock/first.txt","old_string":"keep","new_string":"changed"},{"path":"lock/second.txt","old_string":"keep2","new_string":"changed2"}]})",
+            context);
+        CHECK(!partial.ok);
+        if (partial.content.find("rolled back") == std::string::npos) {
+            std::cerr << "unexpected failure message: " << partial.content << "\n";
+        }
+        CHECK(partial.content.find("rolled back") != std::string::npos);
+        CHECK(workspace.readFile("lock/first.txt", 1, 10, error).find("keep") !=
+              std::string::npos);
+        CHECK(workspace.readFile("lock/first.txt", 1, 10, error).find("changed") ==
+              std::string::npos);
+        ::CloseHandle(handle);
+    }
+
     CHECK(!workspace.writeFile("tree/child.txt", "child\n", error).empty());
     agent::ToolResult removed = agent::ToolRegistry::instance().execute(
         "delete_path", R"({"path":"tree","recursive":true})", context);
@@ -1097,6 +1126,117 @@ int testEditCheckpoints() {
     return 0;
 }
 
+int testReadBudgetAndOutline() {
+    const std::wstring root = tempDir(L"benben-outline-");
+    agent::Workspace workspace(root);
+    agent::ShellService shell;
+    std::atomic<bool> cancelled{false};
+    agent::ToolContext context{
+        workspace, shell, cancelled,
+        std::chrono::steady_clock::now() + std::chrono::seconds(30)};
+    agent::ToolRegistry& registry = agent::ToolRegistry::instance();
+    std::string error;
+
+    std::string big;
+    for (int i = 1; i <= 1600; ++i) big += "line " + std::to_string(i) + "\n";
+    CHECK(!workspace.writeFile("big.txt", big, error).empty());
+    const std::string readBig = workspace.readFile("big.txt", 1, 2000, error);
+    CHECK(readBig.find("1600 | line 1600") != std::string::npos);
+
+    // limit <= 0 means "use the default", not "read everything".
+    const std::string defaultRead = workspace.readFile("big.txt", 1, 0, error);
+    CHECK(defaultRead.find("600 | line 600") != std::string::npos);
+    CHECK(defaultRead.find("601 | line 601") == std::string::npos);
+    CHECK(defaultRead.find("more lines, use offset/limit") != std::string::npos);
+    const agent::ToolResult toolDefault =
+        registry.execute("read_file", R"({"path":"big.txt"})", context);
+    CHECK(toolDefault.ok);
+    CHECK(toolDefault.content.find("600 | line 600") != std::string::npos);
+    CHECK(toolDefault.content.find("601 | line 601") == std::string::npos);
+
+    CHECK(!workspace.writeFile("many/a.txt", big, error).empty());
+    CHECK(!workspace.writeFile("many/b.txt", big, error).empty());
+    const agent::ToolResult shared = registry.execute(
+        "read_files", R"({"paths":["many/a.txt","many/b.txt"],"lines":400})",
+        context);
+    CHECK(shared.ok);
+    CHECK(shared.content.find("many/a.txt =====\n1 | line 1") != std::string::npos);
+    CHECK(shared.content.find("many/b.txt =====\n1 | line 1") != std::string::npos);
+    CHECK(shared.content.find("201 | line 201") == std::string::npos);
+
+    // A single file larger than the byte budget must be reported as truncated,
+    // not cut silently.
+    std::string fat;
+    const std::string padding(160, 'x');
+    for (int i = 1; i <= 4000; ++i) {
+        fat += padding;
+        fat += " line ";
+        fat += std::to_string(i);
+        fat += "\n";
+    }
+    CHECK(!workspace.writeFile("fat.txt", fat, error).empty());
+    const agent::ToolResult fatRead =
+        registry.execute("read_file", R"({"path":"fat.txt","limit":2000})", context);
+    CHECK(fatRead.ok);
+    CHECK(fatRead.content.size() <= 256u * 1024u + 128u);
+    CHECK(fatRead.content.find("read_file truncated at 256KB") != std::string::npos);
+
+    const std::string code =
+        "#include <string>\n"
+        "namespace demo {\n"
+        "class Widget {\n"
+        "public:\n"
+        "    Widget();\n"
+        "    void draw();\n"
+        "    int value = 0;\n"
+        "};\n"
+        "void helper(int a) {\n"
+        "    if (a > 0) {\n"
+        "        return;\n"
+        "    }\n"
+        "}\n"
+        "void uses(std::string& text) {\n"
+        "    std::lock_guard<std::mutex> guard(mutex);\n"
+        "    std::replace(text.begin(), text.end(), 'a', 'b');\n"
+        "}\n";
+    CHECK(!workspace.writeFile("src/code.cpp", code, error).empty());
+    const agent::ToolResult outline =
+        registry.execute("file_outline", R"({"path":"src/code.cpp"})", context);
+    CHECK(outline.ok);
+    CHECK(outline.content.find("3: class Widget {") != std::string::npos);
+    CHECK(outline.content.find("6:     void draw();") != std::string::npos);
+    CHECK(outline.content.find("void helper(int a)") != std::string::npos);
+    CHECK(outline.content.find("int value = 0;") == std::string::npos);
+    CHECK(outline.content.find("#include") == std::string::npos);
+    CHECK(outline.content.find("if (a > 0)") == std::string::npos);
+    // Statements inside a function body must not be reported as declarations,
+    // even when they look like `Type<...> name(args);`.
+    CHECK(outline.content.find("lock_guard") == std::string::npos);
+    CHECK(outline.content.find("std::replace") == std::string::npos);
+    CHECK(outline.content.find("14: void uses(std::string& text) {") != std::string::npos);
+    CHECK(registry.find("file_outline")->category == "文件与归档");
+
+    // Soft check against this repository's own sources when present (the test
+    // runs from the build directory), so real-world false positives are caught.
+    for (const char* candidate : {"../src/agent/workspace.cpp",
+                                  "../../src/agent/workspace.cpp"}) {
+        std::ifstream repo(candidate, std::ios::binary);
+        if (!repo) continue;
+        const std::string repoContent((std::istreambuf_iterator<char>(repo)),
+                                      std::istreambuf_iterator<char>());
+        const std::string repoOutline = agent::buildOutlineFromText(repoContent, 400);
+        CHECK(repoOutline.find("lock_guard") == std::string::npos);
+        CHECK(repoOutline.find("std::replace") == std::string::npos);
+        CHECK(repoOutline.find("regex.reserve") == std::string::npos);
+        CHECK(repoOutline.find("ensureUtf8(std::string& bytes)") != std::string::npos);
+        CHECK(repoOutline.find("bool isInside(") != std::string::npos);
+        break;
+    }
+
+    cleanupDirectory(std::filesystem::path(root));
+    return 0;
+}
+
 }  // namespace
 
 int main() {
@@ -1121,6 +1261,7 @@ int main() {
     if (testDateTimeTool() != 0) return 1;
     if (testShellSelection() != 0) return 1;
     if (testPlugins() != 0) return 1;
+    if (testReadBudgetAndOutline() != 0) return 1;
     std::cout << "agent tool tests passed\n";
     return 0;
 }

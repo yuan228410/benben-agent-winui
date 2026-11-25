@@ -11,6 +11,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "agent/repo_map.hpp"
 #include "core/strings.hpp"
 #include "core/text_edit.hpp"
 
@@ -18,7 +19,8 @@ namespace agent {
 namespace {
 
 constexpr size_t kMaxReadBytes = 2u * 1024u * 1024u;
-constexpr int kMaxFileLines = 400;
+constexpr int kMaxFileLines = 2000;
+constexpr int kDefaultFileLines = 600;
 
 struct RemoteJobRecord {
     std::string id;
@@ -172,7 +174,8 @@ std::string lineNumbered(const std::string& content, int offset, int limit,
     size_t position = 0;
     std::ostringstream output;
     const int start = std::max(1, offset);
-    const int count = limit <= 0 ? kMaxFileLines : std::min(limit, kMaxFileLines);
+    const int count = limit <= 0 ? kDefaultFileLines
+                                 : std::min(limit, kMaxFileLines);
     const int end = start + count - 1;
     int line = 0;
     while (position <= content.size()) {
@@ -519,6 +522,15 @@ std::string RemoteWorkspace::readFile(const std::string& path, int offset, int l
         error = "offset is past the end of the file";
     }
     return output;
+}
+
+std::string RemoteWorkspace::outlineFile(const std::string& path, int maxEntries,
+                                        std::string& error,
+                                        const std::atomic<bool>* cancelled) const {
+    error.clear();
+    const std::string content = readRaw(path, error, cancelled);
+    if (!error.empty()) return {};
+    return buildOutlineFromText(content, maxEntries);
 }
 
 std::string RemoteWorkspace::writeFile(const std::string& path,

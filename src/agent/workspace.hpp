@@ -37,6 +37,8 @@ public:
                         const Progress& progress = {}) const;
     std::string readFile(const std::string& path, int offset, int limit,
                          std::string& error, const Progress& progress = {}) const;
+    std::string outlineFile(const std::string& path, int maxEntries,
+                            std::string& error, const Progress& progress = {}) const;
     std::string writeFile(const std::string& path, const std::string& content,
                           std::string& error, const Progress& progress = {}) const;
     std::string editFile(const std::string& path, const std::string& oldText,

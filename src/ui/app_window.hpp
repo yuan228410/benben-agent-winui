@@ -1405,6 +1405,7 @@ void toggleSftpHidden();
     uint64_t approvalId_ = 0;
     std::wstring approvalTool_;
     std::wstring approvalDetail_;
+    std::wstring approvalScopeLabel_;
     int settingsTab_ = 0;
     std::string settingsFormatDraft_;
     std::string settingsReasoningDraft_;

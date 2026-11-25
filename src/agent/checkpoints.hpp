@@ -52,6 +52,16 @@ public:
                           std::string& error,
                           const std::atomic<bool>* cancelled = nullptr);
 
+    // Restores the given paths from the pending checkpoint without consuming
+    // it. Used to roll back a partially applied multi-file edit.
+    bool restorePathsLocal(const Workspace& workspace,
+                           const std::vector<std::string>& paths,
+                           std::string& error);
+    bool restorePathsRemote(RemoteWorkspace& workspace,
+                            const std::vector<std::string>& paths,
+                            std::string& error,
+                            const std::atomic<bool>* cancelled = nullptr);
+
 private:
     struct Entry {
         std::string path;

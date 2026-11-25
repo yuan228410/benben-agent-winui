@@ -392,6 +392,7 @@ add_executable(test_live_remote_dev EXCLUDE_FROM_ALL
     src/agent/ssh.cpp
     src/agent/remote_workspace.cpp
     src/agent/checkpoints.cpp
+    src/agent/repo_map.cpp
     src/agent/workspace.cpp
     src/core/json.cpp
     src/core/log.cpp
@@ -473,6 +474,15 @@ target_compile_definitions(test_persona PRIVATE
 benben_warnings(test_persona)
 benben_static_runtime(test_persona)
 add_test(NAME persona COMMAND test_persona)
+
+add_executable(test_approval tests/test_approval.cpp src/app/approval.cpp)
+target_include_directories(test_approval PRIVATE src)
+target_compile_definitions(test_approval PRIVATE
+    WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00
+)
+benben_warnings(test_approval)
+benben_static_runtime(test_approval)
+add_test(NAME approval COMMAND test_approval)
 
 add_executable(test_app_launch tests/test_app_launch.cpp)
 target_compile_options(test_app_launch PRIVATE -municode)

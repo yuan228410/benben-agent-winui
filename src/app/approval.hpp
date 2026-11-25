@@ -16,6 +16,11 @@ struct ApprovalRequest {
     uint64_t id = 0;
     std::string tool;
     std::string detail;
+    // Scope remembered by "allow for this session". Empty means the whole
+    // tool; otherwise it narrows the grant (for example a host or a command).
+    std::string scope;
+    // Human readable description of what "allow for this session" covers.
+    std::string scopeLabel;
 };
 
 class ApprovalBroker {
@@ -27,6 +32,10 @@ public:
     ApprovalBroker& operator=(const ApprovalBroker&) = delete;
 
     ApprovalDecision request(const std::string& tool, const std::string& detail,
+                             std::atomic<bool>& cancelled);
+    ApprovalDecision request(const std::string& tool, const std::string& detail,
+                             const std::string& scope,
+                             const std::string& scopeLabel,
                              std::atomic<bool>& cancelled);
     bool respond(uint64_t id, ApprovalDecision decision);
     void cancelPending();
