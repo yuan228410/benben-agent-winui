@@ -239,6 +239,25 @@ int testStoreAndService() {
     return 0;
 }
 
+class FakeConfigRepository : public application::ConfigRepository {
+public:
+    const std::wstring& directory() const override { return directory_; }
+    bool load(domain::AppSettings& settings) const override {
+        settings = settings_;
+        return loaded_;
+    }
+    bool save(const domain::AppSettings& settings) const override {
+        auto* self = const_cast<FakeConfigRepository*>(this);
+        self->settings_ = settings;
+        self->loaded_ = true;
+        return true;
+    }
+
+    std::wstring directory_ = L"fake-config";
+    domain::AppSettings settings_;
+    bool loaded_ = true;
+};
+
 class FakeSessionRepository : public application::SessionRepository {
 public:
     bool create(const std::string& model, const std::string& personaId,
@@ -319,10 +338,17 @@ public:
 int testController() {
     const std::wstring dir = tempDirectory();
     storage::PersonaStore store(dir);
-    storage::ConfigStore config(dir);
+    FakeConfigRepository config;
     FakeSessionRepository sessions;
     application::AppController controller(store, sessions, config);
     std::string error;
+    CHECK(controller.settingsDirectory() == L"fake-config");
+    domain::AppSettings savedSettings;
+    savedSettings.themeId = "saved-theme";
+    CHECK(controller.saveSettings(savedSettings));
+    domain::AppSettings loadedSettings;
+    CHECK(controller.loadSettings(loadedSettings));
+    CHECK(loadedSettings.themeId == "saved-theme");
     CHECK(controller.loadOrCreate("C:\\Users\\test", error));
     CHECK(controller.personas().size() == 1);
     CHECK(controller.addWorkspace("Extra", "C:\\Users\\test\\extra", error));

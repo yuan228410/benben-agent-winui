@@ -285,6 +285,67 @@ int testResponsesStream() {
     return 0;
 }
 
+int testVisionSerialization() {
+    const std::string image = "data:image/png;base64,AAAA";
+    std::vector<domain::Message> messages;
+    domain::Message user;
+    user.role = "user";
+    user.content = "look";
+    user.images.push_back(image);
+    messages.push_back(user);
+
+    {
+        MockHttpServer server;
+        std::string error;
+        CHECK(server.start(error));
+        server.enqueue(jsonResponse(
+            R"({"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]})"));
+        platform::WinHttpTransport transport;
+        auto client = api::makeChatClient(
+            transport, makeConnection(server.port(), "openai-chat-completions"));
+        domain::ChatReply reply;
+        CHECK(client->chat(messages, false, {}, reply, error));
+        const std::string body = server.lastBody();
+        CHECK(body.find("\"type\":\"image_url\"") != std::string::npos);
+        CHECK(body.find(image) != std::string::npos);
+        server.stop();
+    }
+    {
+        MockHttpServer server;
+        std::string error;
+        CHECK(server.start(error));
+        server.enqueue(jsonResponse(
+            R"({"output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]})"));
+        platform::WinHttpTransport transport;
+        auto client = api::makeChatClient(
+            transport, makeConnection(server.port(), "openai-responses"));
+        domain::ChatReply reply;
+        CHECK(client->chat(messages, false, {}, reply, error));
+        const std::string body = server.lastBody();
+        CHECK(body.find("\"type\":\"input_image\"") != std::string::npos);
+        CHECK(body.find("\"image_url\":\"" + image + "\"") != std::string::npos);
+        server.stop();
+    }
+    {
+        MockHttpServer server;
+        std::string error;
+        CHECK(server.start(error));
+        server.enqueue(jsonResponse(
+            R"({"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn"})"));
+        platform::WinHttpTransport transport;
+        auto client = api::makeChatClient(
+            transport, makeConnection(server.port(), "anthropic-messages"));
+        domain::ChatReply reply;
+        CHECK(client->chat(messages, false, {}, reply, error));
+        const std::string body = server.lastBody();
+        CHECK(body.find("\"type\":\"image\"") != std::string::npos);
+        CHECK(body.find("\"media_type\":\"image/png\"") != std::string::npos);
+        CHECK(body.find("\"data\":\"AAAA\"") != std::string::npos);
+        server.stop();
+    }
+    return 0;
+}
+
 int testFactory() {
     CHECK(api::normalizeApiFormat("Anthropic") == "anthropic-messages");
     CHECK(api::normalizeApiFormat("responses") == "openai-responses");
@@ -339,6 +400,7 @@ int main() {
     if (testAnthropicStream() != 0) return 1;
     if (testResponsesNonStream() != 0) return 1;
     if (testResponsesStream() != 0) return 1;
+    if (testVisionSerialization() != 0) return 1;
     if (testFactory() != 0) return 1;
     if (testCancellation() != 0) return 1;
     std::cout << "protocol tests passed\n";

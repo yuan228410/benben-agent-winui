@@ -13,6 +13,7 @@
 #include "core/json.hpp"
 #include "core/path.hpp"
 #include "mock_http_server.hpp"
+#include "platform/win/winhttp_transport.hpp"
 
 namespace {
 
@@ -44,6 +45,8 @@ MockHttpServer::Response jsonResponse(const std::string& body) {
 }
 
 int testHttpMcp() {
+    platform::WinHttpTransportFactory transportFactory;
+    agent::McpManager::instance().setTransportFactory(&transportFactory);
     MockHttpServer server;
     std::string error;
     CHECK(server.start(error));

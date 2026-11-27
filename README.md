@@ -26,17 +26,21 @@
 - **思考**：思考块可点击折叠/展开；流式时显示“思考中…”。
 - **Markdown**：标题、列表、引用、分割线、粗体/斜体、行内代码、链接、代码块、表格；代码块带语言标签和一键复制；表格支持动态列宽、单元格换行和内联格式。
 - **会话**：JSONL 持久化，按人设和工作空间隔离；自动加载最近会话、侧栏切换、首条消息生成标题、置顶、导出 Markdown/JSON、删除。
-- **压缩**：上下文达到 80% 自动摘要；输入框上方“压缩”按钮和会话右键菜单可手动压缩。
-  - 摘要使用结构化交接提示词，保留目标、文件、命令、错误、当前状态和下一步。
+- **压缩**：按模型上下文预算自动摘要；输入框上方“压缩”按钮和会话右键菜单可手动压缩。
+  - 每次压缩只调用一次摘要模型，不拆分批次；最近内容按 token 预算保留，并优先保留最近 5 个用户回合。
+  - 压缩前会确定性清理较早的工具结果，降低上下文占用；完整工具输出仍保留在会话 transcript。
+  - 摘要使用结构化交接提示词，保留目标、文件、命令、错误、当前状态和下一步；上一次摘要完整合并，不再固定截断。
+  - 单次摘要输入超预算时优先裁剪旧工具结果和较早消息，并在摘要中明确标注省略数量与完整 transcript。
   - 手动压缩默认展开摘要卡片并滚动到卡片；自动压缩默认折叠。
-  - 摘要卡片显示手动/自动、消息数和 token 估算，并持久化到会话。
+  - 摘要卡片显示手动/自动、消息数和 token 估算，并持久化到会话；会话文件保留历史记录和 compact 边界，压缩后可回读完整 transcript。
 - **输入框**：多行编辑，Enter 发送、Shift+Enter 换行；高度随内容自动扩展，超过上限显示滚动条；底部同一行放置审批胶囊、“压缩”和“撤销”按钮，审批可快速切换严格/标准/全权限/自定义。
 - **编辑检查点**：Agent 通过 `write_file` / `edit_file` / `apply_patch` / `delete_path` / `move_path` / `copy_path` / `archive_extract` 修改前自动保存原文件；输入框“撤销”恢复上一次修改，`undo_edit` 可按步骤撤销。本地和远程工作区都支持；检查点保存在本机，远程备份通过 SFTP 下载/回传。编辑和 patch 兼容 LF/CRLF，并在匹配失败时返回文件行尾和附近上下文。`apply_patch` 写盘阶段失败时会自动回滚已写入的文件，避免多文件编辑只生效一半。
 - **编程效率**：搜索支持 Git 文件枚举和上下文行；`read_files` 可一次读取多个文件并共享总行数预算；`file_outline` 直接给出文件声明骨架和行号；只读工具可并行执行；仓库地图按工作区缓存并注入提示词；`verify` 自动检测构建/测试/lint/typecheck 命令并提取失败摘要；`diagnostics` 提取编译器/linter 的 `file:line` 诊断；远程读取带内容缓存和分段读取。
 - **读取预算**：单次读取上限 2000 行 / 256KB，`read_file` 默认 600 行，`read_files` 默认共享 3000 行（上限 6000）并按文件数均分；超限会明确提示被截断，不会静默截断。
 - **图片**：本地文件转 data URL，输入框和消息气泡显示缩略图，单击全屏放大；启用视觉子代理后，截图和本地图片可通过 `inspect_image` 只返回文字报告，不把图片放进主上下文。
+- **电脑控制（Computer Use）**：设置 → 电脑控制可开启全自动桌面控制；支持全桌面/窗口/区域截图、鼠标移动/点击/拖拽/滚轮、键盘输入/组合键、窗口列举/聚焦/移动/缩放/状态/关闭/启动，以及 UI Automation 控件树与调用/设值/选择。截图按设置宽度缩放并返回屏幕坐标映射；模型列表的“视觉”列可对每个模型设置自动/支持/不支持，和上下文、最大输出、推理配置放在一起；电脑控制里的视觉来源可选自动/主模型看图/视觉子代理。启用后自动加入 `computer` 工具包，默认全自动不逐步弹审批，但仍保留停止按钮和 `Ctrl+Alt+Esc` 停止热键，并禁止 UAC/锁屏/安全桌面操作。
 - **选择复制**：对话正文、思考、工具参数/结果支持鼠标拖选，Ctrl+C 复制。
-- **设置**：全屏设置界面，纵向标签：人设、连接与模型、工具、技能、MCP、记忆、定时、SSH、日志、外观；定时任务支持可视化编辑、JSON 高级编辑、允许工具选择和立即运行；每个人设可单独选择计划模式工具集。
+- **设置**：全屏设置界面，纵向标签：人设、连接与模型、工具、技能、MCP、记忆、定时、SSH、日志、外观、子代理、电脑控制；定时任务支持可视化编辑、JSON 高级编辑、允许工具选择和立即运行；每个人设可单独选择计划模式工具集。
 - **计划/执行模式**：会话级切换。计划模式默认只读、使用 tmp 草稿并通过提示词限制写操作；执行模式正常修改，并在复杂任务中自动生成待办。计划成功后确认生成待办，再切换执行。
 - **待办**：会话级持久化，支持自动生成、实时状态、手动勾选、验证证据、临时目录清理和进度显示。
 - **子代理**：可选的后台并行只读调研代理。默认完全关闭；启用后复杂调研可自动派发，也可手动新建。子代理只读、不写 todo/记忆、不递归；父代理负责收取报告、交叉验证和最终结论。另提供同步 `vision` Profile 和 `inspect_image` 工具，用于截图/本地图片分析，图片不进入主上下文。
@@ -92,6 +96,9 @@
 | `sftp_upload` / `sftp_download` | 工作区文件上传/远程文件下载 | 默认确认 |
 | `clipboard_read` / `clipboard_write` | 读取/写入 Windows 剪贴板文本 | 默认确认 |
 | `screenshot` | 截取主屏并保存 PNG 到工作区 | 默认确认 |
+| `computer` | 全桌面/窗口/区域截图，鼠标、键盘、拖拽、滚轮和等待 | 全自动 |
+| `computer_window` | 窗口/显示器列举、聚焦、移动、缩放、状态、关闭和启动应用 | 全自动 |
+| `computer_ui` | UI Automation 控件树、调用、设值、选择、展开/折叠和聚焦 | 全自动 |
 | `inspect_image` | 用视觉子代理分析本地截图/图片，只返回文字报告 | 自动 |
 | `open_path` | 用默认程序打开工作区路径或 http/https 链接 | 默认确认 |
 | `csv_query` | 按列、关键字、偏移和行数查询 CSV | 自动 |
@@ -102,7 +109,7 @@
 | `save_memory` / `search_memory` | 追加长期记忆、搜索记忆 | 自动 |
 | `load_skill` | 加载技能完整说明 | 自动 |
 
-- 工具包：`core`（核心）、`coding`（编程）、`ops`（运维）、`remote`（远程开发）、`life`（生活办公）。专业包默认只在启用人设中注入，减少 schema 和上下文占用。
+- 工具包：`core`（核心）、`coding`（编程）、`ops`（运维）、`remote`（远程开发）、`life`（生活办公）、`computer`（桌面控制）。专业包默认只在启用人设中注入，减少 schema 和上下文占用；电脑控制在设置中启用后自动注入。
 - 远程工作区下，`list_dir/read_file/read_files/search/glob/write_file/edit_file/apply_patch/undo_edit/verify/diagnostics/git_*` 等工具自动路由到远端；路径限制在远程根目录内。`sftp_*` 保留为显式主机文件操作。
 - 工具分类：文件与归档、命令与任务、编程、运维、网络、版本控制、生活办公、系统、记忆与技能、计划与待办、插件、MCP。
 - 人设工具选择使用「工具包 → 工具」分组树：勾选包自动勾选全部子工具，子工具可部分选择，父级显示半选状态。
@@ -296,7 +303,7 @@ test.bat           :: ctest
 - `build\benben-agent.exe`
 - `build-release\benben-agent.exe`（日常使用）
 
-> 脚本中固定了 `C:\Users\Administrator\scoop\apps\msys2\current\ucrt64\bin`，换机器时修改 `build*.bat` 的 `PATH`。
+> `build.bat` / `build-release.bat` / `test.bat` 会通过 `tools/find-msys2.bat` 自动查找 MSYS2 UCRT64；可用 `set MSYS2_ROOT=C:\path\to\msys64` 显式覆盖。无需再手改脚本里的固定路径。
 
 **链接方式**：libssh2 / OpenSSL / zlib 以静态库链接，仅残留 Windows 系统 DLL（D2D1/DWrite/WinHTTP/Shell32/COMCTL32/CRYPT32/BCRYPT/WS2_32 等）与 Windows 自带的 UCRT api-set，不依赖 `libstdc++` / `libgcc` / `winpthread`。
 
@@ -311,7 +318,7 @@ src/
   api/                HTTP / SSE / ChatClient（OpenAI Chat、Responses、Anthropic Messages）
   agent/              工作区、远程工作区、Shell、JobManager、SSH（libssh2）、工具注册表、Skills、Memory、MCP
   domain/             Message、Connection、Usage、模型注册表、Persona/Workspace/Session
-  application/        AppController、PersonaService、PromptBuilder、端口接口
+  application/        AppController、PersonaService、PromptBuilder、ConfigRepository 等端口接口
   infrastructure/     PersonaStore 等基础设施实现
   storage/            配置、DPAPI 密钥、会话 JSONL、插件、MCP、定时任务
   app/                AgentService / CompactService / Approval（后台线程 + 事件回调）
@@ -319,7 +326,7 @@ src/
 tests/                json / openai / protocols / models / compact / storage / markdown /
                       terminal / agent_tools / mcp / mcp_http / ssh / skills / memory /
                       schedule / persona / app_launch
-tools/                MCP stdio / HTTP / SSE 测试服务（Python 标准库）
+tools/                MCP stdio / HTTP / SSE 测试服务（Python 标准库）、分层依赖检查
 assets/               app.manifest
 ```
 
@@ -342,7 +349,7 @@ assets/               app.manifest
 | `schedules\tasks.json` | 定时任务：计划、Prompt、允许工具、任务审批等级、最近运行和实际使用工具 |
 | `secrets\*.bin` | 每个供应商 API Key、SSH 密码/passphrase，DPAPI（CurrentUser）加密 |
 | `known_hosts` | SSH 主机公钥指纹（OpenSSH 格式） |
-| `sessions\<persona>\<workspace>\NNN-YYYYMMDD-uuid.jsonl` | 按人设/工作空间隔离的会话记录：`meta` / `message` / `title` / `compact` |
+| `sessions\<persona>\<workspace>\NNN-YYYYMMDD-uuid.jsonl` | 按人设/工作空间隔离的会话记录：`meta` / `message` / `title` / `compact`；compact 以追加边界方式保留完整历史 |
 | `logs\app.log` | 运行日志，超过 2MB 轮转为 `app.old.log` |
 
 无遥测、无网络上报；会话与密钥只保存在本机。
@@ -386,19 +393,19 @@ Release 实测（125% DPI，真实网关，历史数据）：
 test.bat
 ```
 
-当前 CTest 共 19 项：
+当前 CTest 共 21 项：
 
 - `json`：解析 / 转义 / 往返
 - `openai`：本地 mock HTTP，流式、非流式、重试、降级、错误、模型列表、缓存 token
 - `protocols`：Anthropic Messages 与 OpenAI Responses 的非流式/流式、工具调用、token 映射与缓存 token
 - `models`：模型能力查询、供应商模型覆盖、UTF-8 token 估算与上下文占用
-- `compact`：摘要压缩、结构化提示词、保留尾部轮次、会话 compact 记录载入
-- `storage`：DPAPI 往返、密钥、会话读写与标题、正文搜索、工作区/多供应商/多模型配置、审批等级、压缩元数据
+- `compact`：单次摘要调用、`keep=5` 用户回合切分、token 预算尾部保留、超长历史省略标记、上次摘要完整合并、旧工具结果清理
+- `storage`：DPAPI 往返、密钥、会话读写与标题、正文搜索、工作区/多供应商/多模型配置、审批等级、压缩元数据、compact 后完整 transcript 保留
 - `scratch`：会话/定时任务临时目录孤儿清理、空目录清理、7 天保留策略和路径安全
 - `markdown`：块解析、行内样式、代码围栏、表格网格、转义
 - `terminal`：终端缓冲、ANSI/颜色、光标与备用屏幕
 - `theme`：内置主题数量、深/浅色分类、ID 唯一性与默认回退
-- `agent_tools`：工作区沙箱、搜索上下文、批量读取、Git 文件枚举、仓库地图、编辑检查点/撤销、CRLF 编辑、多文件 patch、verify、路径越界、插件加载/执行与审批默认值、审批等级策略、超时、shell 选择、文件工具、ZIP、Git、HTTP 防护、后台任务、记忆工具、图片输入与 `inspect_image` 工具
+- `agent_tools`：工作区沙箱、搜索上下文、批量读取、Git 文件枚举、仓库地图、编辑检查点/撤销、CRLF 编辑、多文件 patch、verify、路径越界、插件加载/执行与审批默认值、审批等级策略、超时、shell 选择、文件工具、ZIP、Git、HTTP 防护、后台任务、记忆工具、图片输入与 `inspect_image` 工具；Computer Use 工具注册、禁用/启用、截图与图像结果、多工具结果后的单条观察消息
 - `mcp`：真实 stdio MCP Server 子进程、`mcpServers` / `servers` 两种配置、env 注入、工具发现与调用
 - `mcp_http`：Streamable HTTP / legacy SSE MCP
 - `ssh`：libssh2 静态链接、主机配置、未知主机拒绝、SSH 工具注册；真实服务器另用 `test_live_ssh`
@@ -407,6 +414,7 @@ test.bat
 - `schedule`：tasks.json 读写、允许工具/审批等级/最近使用工具与旧字段迁移
 - `persona`：默认人设、预设、工具策略、任务工具交集、工作空间和持久化
 - `app_launch`：应用启动冒烟测试
+- `computer_use`：创建测试窗口，验证窗口枚举/聚焦、键盘输入、窗口截图、UI Automation 控件树与设值；无前台桌面时自动跳过输入注入
 
 MCP 测试服务自检（不注册到 CTest，需要本机 Python）：
 
@@ -483,6 +491,18 @@ build\test_live_remote_dev.exe
 
 | 日期 | 内容 |
 | --- | --- |
+| 2026-11-27 | 架构第一阶段：配置类型移入 `domain`，新增 `application::ConfigRepository` 端口；`ConfigStore` 作为适配器实现，`AppController` 不再依赖 `storage`；新增 `tools/check_layering.ps1` 检查 domain/application 分层依赖 |
+| 2026-11-27 | 架构第二阶段：新增 `api::HttpTransportFactory` 与 WinHTTP factory；AgentSessionService、SubagentManager、ScheduledRunner、HTTP 工具和 MCP HTTP 改为注入 factory，`app` / `agent` 不再直接依赖 WinHTTP 实现；分层检查扩展到 app/agent |
+| 2026-11-27 | 架构第三阶段（3A）：新增 `app/agent_compaction.*`，将 AgentService 的 microcompact、自动压缩判断、溢出检测和压缩参数统一收口 |
+| 2026-11-27 | 架构第三阶段（3B）：新增 `app/agent_prompt.*`，迁移 system prompt、工具策略/schema、仓库概览、Skills/Memory、Subagent 上下文和模式提示词组装；AgentService 只保留运行编排与工具循环 |
+| 2026-11-27 | 架构第三阶段（3C）：新增 `app/agent_tool_runner.*`，迁移工具审批、串行/并行读取、远程工具事件、超时、结果截断和取消处理；AgentService 降到约 370 行 |
+| 2026-11-27 | UI 第一阶段：抽出 `ui/app_window_internal.hpp` 共享 UI 内部常量和辅助函数；设置页渲染与设置逻辑迁到 `ui/app_window_settings.cpp`，`app_window.cpp` 从约 20.3k 行降到约 15.7k 行 |
+| 2026-11-27 | UI 第二阶段：将 SSH/SFTP/远程工作区/终端操作逻辑迁到 `ui/app_window_remote.cpp`；`app_window.cpp` 降到约 13.9k 行，设置/远程/主窗口三个模块独立维护 |
+| 2026-11-27 | 修复启动时大屏/最大化窗口二次可见刷新：显示前先设置最大化 placement、清理隐藏窗口待绘制区域，只显示并绘制一次；DPI 变化时合并重复 layout/paint |
+| 2026-11-27 | 修复普通窗口切最大化时的黑屏卡顿：大于约 180 万像素的窗口自动切换 D2D 软件渲染目标，避免硬件 HwndRenderTarget 在大屏上 `EndDraw` 阻塞；最大化/还原延迟到消息队列执行，并合并 DPI 变化时的重复 layout/paint |
+| 2026-11-27 | 修复从主显示器拖到扩展显示器后最大化显示不全：最大化客户区按当前显示器工作区裁剪，仅保留最小窗口尺寸约束，避免副屏最大化窗口超出屏幕 |
+| 2026-11-27 | 新增 Computer Use：Win32 桌面截图/鼠标/键盘/窗口/UI Automation 工具，设置页可视化开启全自动、视觉来源、截图宽度、最大步数和安全选项；工具结果截图通过内部观察消息回传，视觉来源支持主模型或视觉子代理；新增 `Ctrl+Alt+Esc` 停止热键和 `computer_use` 平台冒烟测试 |
+| 2026-11-27 | 完善上下文压缩：修复 `keep=5` 时只摘要第一条消息；移除 48k 字符硬截断，改为模型 token 预算；最近内容按 token 保留并优先最近 5 个用户回合；压缩前确定性清理旧工具结果；完整性保留上一份摘要；单次摘要输入超预算时标注省略内容和完整 transcript；compact 改为追加边界，不再覆盖旧会话历史；自动触发计入工具 schema 与输出预留，并支持 context overflow 后压缩重试 |
 | 2026-11-23 | 完善临时目录清理机制：新增 `ScratchStore`，启动时清理孤儿/空会话 scratch，删除会话、工作区、人设时立即清理对应目录；定时任务 scratch 按 7 天保留并清理失效任务；删除失败重试并记录日志 |
 | 2026-11-23 | 修复子代理设置可视模式点击保存时误解析隐藏的空 JSON 编辑器，导致“无效的 JSON 设置”；现在按 JSON/可视模式分别保存 |
 | 2026-11-22 | 新增视觉子代理：`vision` Profile 与同步 `inspect_image` 工具，截图/本地图片只返回文字报告，不进入主上下文；新增共享图片输入校验（工作区/scratch、4 张、10MB），支持同端点视觉模型覆盖；旧 `subagents.json` 自动补 vision Profile |

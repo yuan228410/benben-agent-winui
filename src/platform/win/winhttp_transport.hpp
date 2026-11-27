@@ -26,6 +26,9 @@ public:
                                           api::HttpResponse& response,
                                           std::string& error) override;
     void cancel() override;
+    void setCancellation(const std::atomic<bool>* flag) override {
+        externalCancel_ = flag;
+    }
     void setCancellationFlag(const std::atomic<bool>* flag) { externalCancel_ = flag; }
 
 public:
@@ -45,6 +48,13 @@ private:
     HINTERNET session_ = nullptr;
     const std::atomic<bool>* externalCancel_ = nullptr;
     std::unordered_map<std::string, HINTERNET> connections_;
+};
+
+class WinHttpTransportFactory final : public api::HttpTransportFactory {
+public:
+    std::unique_ptr<api::HttpTransport> create() const override {
+        return std::make_unique<WinHttpTransport>();
+    }
 };
 
 }  // namespace platform

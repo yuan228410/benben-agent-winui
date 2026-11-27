@@ -11,8 +11,8 @@
 
 #include "agent/ssh.hpp"
 #include "agent/subagent_gateway.hpp"
+#include "api/http.hpp"
 #include "domain/subagent.hpp"
-#include "platform/win/winhttp_transport.hpp"
 #include "storage/subagent_store.hpp"
 
 namespace app {
@@ -22,6 +22,7 @@ public:
     using UpdateCallback = std::function<void(const domain::SubagentSnapshot&)>;
 
     SubagentManager(std::wstring settingsDirectory, agent::SshManager* ssh,
+                    api::HttpTransportFactory& transportFactory,
                     UpdateCallback callback);
     ~SubagentManager() override;
     SubagentManager(const SubagentManager&) = delete;
@@ -75,6 +76,7 @@ private:
     storage::SubagentStore store_;
     domain::SubagentConfig config_;
     agent::SshManager* ssh_ = nullptr;
+    api::HttpTransportFactory& transportFactory_;
     UpdateCallback callback_;
     std::vector<TaskPtr> tasks_;
     int active_ = 0;

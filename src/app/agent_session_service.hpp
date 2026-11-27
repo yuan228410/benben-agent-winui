@@ -5,19 +5,17 @@
 #include <string>
 #include <vector>
 
+#include "api/http.hpp"
 #include "app/agent_service.hpp"
 #include "app/approval.hpp"
 #include "app/compact_service.hpp"
 #include "domain/chat.hpp"
 #include "domain/persona.hpp"
 #include "domain/plan.hpp"
+#include "domain/settings.hpp"
 
 namespace agent {
 class SshManager;
-}
-
-namespace platform {
-class WinHttpTransport;
 }
 
 namespace app {
@@ -27,9 +25,10 @@ public:
     using ChatCallback = AgentService::EventCallback;
     using CompactCallback = CompactService::Callback;
 
-    AgentSessionService(std::string sessionId, ChatCallback chat,
-                        CompactCallback compact, ApprovalBroker::Notify approval,
-                        agent::SshManager* ssh);
+    AgentSessionService(std::string sessionId,
+                        api::HttpTransportFactory& transportFactory,
+                        ChatCallback chat, CompactCallback compact,
+                        ApprovalBroker::Notify approval, agent::SshManager* ssh);
     ~AgentSessionService();
     AgentSessionService(const AgentSessionService&) = delete;
     AgentSessionService& operator=(const AgentSessionService&) = delete;
@@ -39,7 +38,7 @@ public:
                    std::string workspaceUtf8, int maxSteps,
                    std::string systemPrompt, domain::PersonaToolPolicy toolPolicy,
                    domain::ApprovalMode approvalMode, domain::ChatMode mode,
-                   domain::TodoList todos, std::string scratchDir, agent::SubagentGateway* subagents, std::string& error, std::string remoteHostId = {}, std::string remoteRoot = {});
+                   domain::TodoList todos, std::string scratchDir, agent::SubagentGateway* subagents, std::string& error, std::string remoteHostId = {}, std::string remoteRoot = {}, domain::ComputerUseSettings computerUse = {}, agent::ComputerGateway* computer = nullptr);
     void cancelTurn();
     bool turnActive() const;
     void setTurnActive(bool active);
@@ -61,8 +60,8 @@ public:
 
 private:
     std::string sessionId_;
-    std::unique_ptr<platform::WinHttpTransport> transport_;
-    std::unique_ptr<platform::WinHttpTransport> compactTransport_;
+    std::unique_ptr<api::HttpTransport> transport_;
+    std::unique_ptr<api::HttpTransport> compactTransport_;
     std::unique_ptr<ApprovalBroker> approval_;
     std::unique_ptr<AgentService> agent_;
     std::unique_ptr<CompactService> compact_;

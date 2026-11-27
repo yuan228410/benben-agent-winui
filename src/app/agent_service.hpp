@@ -17,6 +17,11 @@
 #include "domain/chat.hpp"
 #include "domain/persona.hpp"
 #include "domain/plan.hpp"
+#include "domain/settings.hpp"
+
+namespace agent {
+class ComputerGateway;
+}
 
 namespace app {
 
@@ -24,8 +29,10 @@ class AgentService {
 public:
     using EventCallback = std::function<void(const ChatEvent&)>;
 
-    AgentService(api::HttpTransport& transport, ApprovalBroker& approval,
-                 EventCallback callback, agent::SshManager* ssh = nullptr);
+    AgentService(api::HttpTransport& transport,
+                 api::HttpTransportFactory& transportFactory,
+                 ApprovalBroker& approval, EventCallback callback,
+                 agent::SshManager* ssh = nullptr);
     ~AgentService();
     AgentService(const AgentService&) = delete;
     AgentService& operator=(const AgentService&) = delete;
@@ -34,7 +41,9 @@ public:
                std::string workspaceUtf8, int maxSteps, std::string systemPrompt,
                domain::PersonaToolPolicy toolPolicy, domain::ApprovalMode approvalMode,
                domain::ChatMode mode, domain::TodoList todos, std::string scratchDir,
-               std::string sessionId, agent::SubagentGateway* subagents, std::string& error, std::string remoteHostId = {}, std::string remoteRoot = {});
+               std::string sessionId, agent::SubagentGateway* subagents, std::string& error, std::string remoteHostId = {}, std::string remoteRoot = {},
+               domain::ComputerUseSettings computerUse = {},
+               agent::ComputerGateway* computer = nullptr);
     void cancel();
     void shutdown();
     bool running() const { return running_.load(); }
@@ -45,10 +54,13 @@ private:
              domain::PersonaToolPolicy toolPolicy, domain::ApprovalMode approvalMode,
              domain::ChatMode mode, domain::TodoList todos, std::string scratchDir,
              std::string sessionId, agent::SubagentGateway* subagents,
-             std::string remoteHostId, std::string remoteRoot);
+             std::string remoteHostId, std::string remoteRoot,
+             domain::ComputerUseSettings computerUse,
+             agent::ComputerGateway* computer);
     void emit(const ChatEvent& event);
 
     api::HttpTransport& transport_;
+    api::HttpTransportFactory& transportFactory_;
     ApprovalBroker& approval_;
     EventCallback callback_;
     agent::ShellService shell_;

@@ -16,7 +16,6 @@
 #include "core/log.hpp"
 #include "core/path.hpp"
 #include "core/utf8.hpp"
-#include "platform/win/winhttp_transport.hpp"
 
 namespace agent {
 namespace {
@@ -104,7 +103,8 @@ std::wstring resolveEndpoint(const std::string& base, const std::string& endpoin
 
 }  // namespace
 
-McpClient::McpClient() = default;
+McpClient::McpClient(api::HttpTransportFactory* transportFactory)
+    : transportFactory_(transportFactory) {}
 
 McpClient::~McpClient() {
     closeHttp();
@@ -377,9 +377,13 @@ bool McpClient::startHttp(
     legacySse_ = legacySse;
     sessionId_.clear();
     nextId_ = 1;
+    if (transportFactory_ == nullptr) {
+        error = "MCP HTTP transport factory is not initialized";
+        return false;
+    }
     if (legacySse_) {
-        httpGet_ = std::make_unique<platform::WinHttpTransport>();
-        httpPost_ = std::make_unique<platform::WinHttpTransport>();
+        httpGet_ = transportFactory_->create();
+        httpPost_ = transportFactory_->create();
         api::HttpRequest request;
         request.url = core::toWide(url);
         request.method = "GET";
@@ -408,7 +412,7 @@ bool McpClient::startHttp(
             }
         }
     } else {
-        httpPost_ = std::make_unique<platform::WinHttpTransport>();
+        httpPost_ = transportFactory_->create();
     }
     return initializeHttp(error);
 }
@@ -693,6 +697,11 @@ McpManager& McpManager::instance() {
     return manager;
 }
 
+void McpManager::setTransportFactory(api::HttpTransportFactory* factory) {
+    std::lock_guard<std::mutex> loadLock(loadMutex_);
+    transportFactory_ = factory;
+}
+
 std::vector<std::string> McpManager::load(const std::wstring& path) {
     std::lock_guard<std::mutex> loadLock(loadMutex_);
     std::vector<std::string> errors;
@@ -821,7 +830,7 @@ std::vector<std::string> McpManager::load(const std::wstring& path) {
             }
         }
 
-        auto client = std::make_shared<McpClient>();
+        auto client = std::make_shared<McpClient>(transportFactory_);
         std::string error;
         const bool started =
             status.transport == "stdio"

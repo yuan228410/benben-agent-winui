@@ -50,8 +50,11 @@ bool Renderer::ensureTarget() {
     const UINT width = static_cast<UINT>(std::max(1L, rc.right - rc.left));
     const UINT height = static_cast<UINT>(std::max(1L, rc.bottom - rc.top));
     const HRESULT hr = d2d_->CreateHwndRenderTarget(
-        D2D1::RenderTargetProperties(),
-        D2D1::HwndRenderTargetProperties(hwnd_, D2D1::SizeU(width, height)),
+        software_ ? D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE)
+                  : D2D1::RenderTargetProperties(),
+        D2D1::HwndRenderTargetProperties(
+            hwnd_, D2D1::SizeU(width, height),
+            D2D1_PRESENT_OPTIONS_NONE),
         rt_.put());
     if (FAILED(hr)) return false;
     rt_->SetDpi(96.0f, 96.0f);
@@ -81,6 +84,13 @@ void Renderer::discard() {
 
 void Renderer::resize(UINT width, UINT height) {
     if (!rt_) return;
+    constexpr uint64_t kSoftwareSurfaceThreshold = 1800000ull;
+    if (!software_ &&
+        static_cast<uint64_t>(width) * height >= kSoftwareSurfaceThreshold) {
+        software_ = true;
+        discardTarget();
+        return;
+    }
     const HRESULT hr =
         rt_->Resize(D2D1::SizeU(std::max(1u, width), std::max(1u, height)));
     if (FAILED(hr)) {

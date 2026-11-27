@@ -11,6 +11,7 @@
 #include "core/log.hpp"
 #include "core/path.hpp"
 #include "infrastructure/storage/persona_store.hpp"
+#include "platform/win/desktop_control.hpp"
 #include "platform/win/system.hpp"
 #include "storage/config_store.hpp"
 #include "storage/schedule_store.hpp"
@@ -79,7 +80,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int showCommand) {
     }
     auto controller = std::make_unique<application::AppController>(
         personaStore, sessionStore, configStore);
-    ui::AppWindow window(std::move(controller));
+    platform::WinComputerGateway computerGateway;
+    ui::AppWindow window(std::move(controller), &computerGateway);
     if (!window.create(instance, showCommand)) {
         core::logError("failed to create main window");
         ::CoUninitialize();

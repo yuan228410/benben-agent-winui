@@ -9,8 +9,10 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <mutex>
 #include <chrono>
+#include <utility>
 #include <thread>
 #include <random>
 #include <sstream>
@@ -531,7 +533,33 @@ bool SessionStore::appendCompact(const SessionMeta& meta, const std::string& sum
     for (const auto& message : tail) {
         lines.push_back(messageRecord(message).dump());
     }
-    return rewriteSessionFile(meta.path, lines, error);
+
+    const std::filesystem::path path(core::toWide(meta.path));
+    std::error_code ec;
+    const bool exists = std::filesystem::exists(path, ec);
+    if (ec) {
+        error = "cannot inspect session file for compact";
+        return false;
+    }
+    std::vector<std::string> allLines;
+    if (exists) {
+        std::ifstream input(path, std::ios::binary);
+        if (!input) {
+            error = "cannot open session file for compact";
+            return false;
+        }
+        std::string line;
+        while (std::getline(input, line)) {
+            if (!line.empty()) allLines.push_back(std::move(line));
+        }
+        if (!input.eof() && input.fail()) {
+            error = "cannot read session file for compact";
+            return false;
+        }
+    }
+    allLines.insert(allLines.end(), std::make_move_iterator(lines.begin()),
+                    std::make_move_iterator(lines.end()));
+    return rewriteSessionFile(meta.path, allLines, error);
 }
 
 bool SessionStore::setTitle(const SessionMeta& meta, const std::string& title,

@@ -28,8 +28,12 @@ int testEstimateText() {
 int testRegistry() {
     auto& registry = domain::ModelRegistry::instance();
     CHECK(registry.resolve("Deepseek-V4.1-Flash").contextWindow == 128000);
+    CHECK(registry.resolve("Deepseek-V4.1-Flash").supportsVision);
+    CHECK(!registry.resolve("deepseek-chat").supportsVision);
     CHECK(registry.resolve("deepseek-reasoner").maxOutputTokens == 65536);
     CHECK(registry.resolve("claude-3-7-sonnet").contextWindow == 200000);
+    CHECK(registry.resolve("claude-3-7-sonnet").supportsVision);
+    CHECK(registry.resolve("gpt-4o-mini").supportsVision);
     CHECK(registry.resolve("gpt-4.1-mini").contextWindow == 1047576);
     CHECK(registry.resolve("o3-mini").contextWindow == 200000);
     CHECK(registry.resolve("kimi-k2").contextWindow == 256000);
@@ -41,11 +45,12 @@ int testRegistry() {
     CHECK(domain::defaultReasoningProvider("openai-chat-completions", info) == "deepseek");
 
     registry.setProviderModels({domain::ModelOverride{"custom-model", "Custom", 64000,
-                                                       4096, 0}});
+                                                       4096, 0, 1}});
     const domain::ModelInfo custom = registry.resolve("custom-model");
     CHECK(custom.contextWindow == 64000);
     CHECK(custom.maxOutputTokens == 4096);
     CHECK(!custom.supportsReasoning);
+    CHECK(custom.supportsVision);
     CHECK(custom.source == "provider");
     registry.setProviderModels({});
     CHECK(registry.resolve("custom-model").contextWindow == 256000);

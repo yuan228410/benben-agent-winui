@@ -1,6 +1,10 @@
 #include "agent/tools.hpp"
 
+#include <windows.h>
+#include <winhttp.h>
+
 #include "agent/checkpoints.hpp"
+#include "agent/computer_tools.hpp"
 #include "agent/jobs.hpp"
 #include "agent/memory.hpp"
 #include "agent/plan_tools.hpp"
@@ -13,7 +17,6 @@
 #include "api/http.hpp"
 #include "core/strings.hpp"
 #include "core/text_edit.hpp"
-#include "platform/win/winhttp_transport.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -1998,9 +2001,12 @@ ToolRegistry::ToolRegistry() {
                          request.followRedirects = false;
                          api::HttpResponse response;
                          std::string error;
-                          platform::WinHttpTransport transport;
-                          transport.setCancellationFlag(&context.cancelled);
-                          if (!transport.send(request, response, error)) {
+                         if (context.httpFactory == nullptr) {
+                             return {false, "error: HTTP transport is unavailable"};
+                         }
+                         auto transport = context.httpFactory->create();
+                         transport->setCancellation(&context.cancelled);
+                         if (!transport->send(request, response, error)) {
                              return {false, "error: " + error};
                          }
                          if (static_cast<int>(response.body.size()) > maxBytes) {
@@ -2298,6 +2304,7 @@ ToolRegistry::ToolRegistry() {
         }
     }
     registerProfessionalTools(*this);
+    registerComputerTools(*this);
     registerPlanTools(*this);
 }
 

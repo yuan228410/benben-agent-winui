@@ -23,9 +23,13 @@
 #include "agent/tool_packs.hpp"
 #include "agent/tools.hpp"
 #include "agent/workspace.hpp"
+#include "app/agent_tool_runner.hpp"
+#include "app/approval.hpp"
 #include "core/strings.hpp"
 #include "core/utf8.hpp"
 #include "domain/approval.hpp"
+#include "platform/win/desktop_control.hpp"
+#include "platform/win/winhttp_transport.hpp"
 
 namespace {
 
@@ -1239,6 +1243,110 @@ int testReadBudgetAndOutline() {
 
 }  // namespace
 
+int testComputerToolRegistration() {
+    const auto& registry = agent::ToolRegistry::instance();
+    for (const char* name : {"computer", "computer_window", "computer_ui"}) {
+        const auto tool = registry.find(name);
+        CHECK(tool.has_value());
+        CHECK(tool->pack == "computer");
+    }
+    const std::wstring root = tempDir(L"benben-computer-tool-");
+    agent::Workspace workspace(root);
+    agent::ShellService shell;
+    std::atomic<bool> cancelled{false};
+    agent::ToolContext context{workspace, shell, cancelled,
+                               std::chrono::steady_clock::time_point::max()};
+    platform::WinComputerGateway gateway;
+    context.computer = &gateway;
+    context.computerUse.enabled = false;
+    const auto disabled =
+        registry.execute("computer", R"({"action":"cursor"})", context);
+    CHECK(!disabled.ok);
+    CHECK(disabled.content.find("disabled") != std::string::npos);
+    context.computerUse.enabled = true;
+    context.scratchRoot = std::filesystem::path(root);
+    context.includeComputerImages = true;
+    const auto monitors = registry.execute(
+        "computer_window", R"({"action":"monitors"})", context);
+    if (!monitors.ok) {
+        CHECK(monitors.content.find("secure desktop") != std::string::npos ||
+              monitors.content.find("input desktop") != std::string::npos);
+    } else {
+        CHECK(monitors.content.find("\"primary\"") != std::string::npos);
+    }
+    const int left = ::GetSystemMetrics(SM_XVIRTUALSCREEN) + 10;
+    const int top = ::GetSystemMetrics(SM_YVIRTUALSCREEN) + 10;
+    const std::string screenshotArgs =
+        R"({"action":"screenshot","target":"region","x":)" +
+        std::to_string(left) + R"(,"y":)" + std::to_string(top) +
+        R"(,"width":64,"height":64})";
+    const auto screenshot = registry.execute("computer", screenshotArgs, context);
+    if (!screenshot.ok) {
+        CHECK(screenshot.content.find("secure desktop") != std::string::npos ||
+              screenshot.content.find("input desktop") != std::string::npos);
+    } else {
+        CHECK(screenshot.images.size() == 1);
+        CHECK(screenshot.images.front().rfind("data:image/png;base64,", 0) == 0);
+        CHECK(screenshot.content.find("screenshot saved") != std::string::npos);
+    }
+    cleanupDirectory(std::filesystem::path(root));
+    return 0;
+}
+
+int testAgentToolRunnerImages() {
+    const std::wstring root = tempDir(L"benben-tool-runner-");
+    const std::wstring checkpointRoot = tempDir(L"benben-tool-runner-store-");
+    agent::Workspace workspace(root);
+    agent::ShellService shell;
+    std::atomic<bool> cancelled{false};
+    agent::SkillCatalog skills;
+    agent::MemoryStore memory;
+    domain::TodoList todos;
+    const std::string workspaceKey =
+        agent::EditCheckpointStore::localWorkspaceKey(core::toUtf8(root));
+    agent::EditCheckpointStore checkpoints(
+        "runner-test", workspaceKey, nullptr, agent::SshAccessOrigin::Manual,
+        checkpointRoot);
+    platform::WinHttpTransportFactory transportFactory;
+    platform::WinComputerGateway gateway;
+    app::ApprovalBroker approval([](const app::ApprovalRequest&) {});
+    agent::ToolRegistry::instance().add(agent::Tool{
+        "test_image_tool", "test image result", core::Json::makeObject(), false,
+        [](const core::Json&, agent::ToolContext&) -> agent::ToolResult {
+            return {true, "shot", {"data:image/png;base64,AAAA"}};
+        },
+        {}, "builtin", "", "core"});
+    domain::PersonaToolPolicy policy;
+    domain::ComputerUseSettings computerUse;
+    app::AgentToolRunContext context{
+        workspace,          shell,          cancelled,
+        skills,             memory,         nullptr,
+        nullptr,            std::filesystem::path(root),
+        todos,              checkpoints,    "runner-test",
+        transportFactory,   nullptr,        &gateway,
+        false,              nullptr,        policy,
+        domain::ApprovalMode::Standard, computerUse,
+        false,              false,          approval,
+        [](const app::ChatEvent&) {}};
+    app::AgentToolRunner runner(std::move(context));
+    std::vector<domain::Message> messages;
+    const std::vector<domain::ToolCall> calls = {
+        {"call-1", "test_image_tool", "{}"},
+        {"call-2", "test_image_tool", "{}"}};
+    CHECK(runner.run(calls, 1, messages) == app::AgentToolRunResult::Completed);
+    CHECK(messages.size() == 3);
+    CHECK(messages[0].role == "tool");
+    CHECK(messages[0].images.empty());
+    CHECK(messages[1].role == "tool");
+    CHECK(messages[1].images.empty());
+    CHECK(messages[2].role == "user");
+    CHECK(messages[2].images.size() == 2);
+    CHECK(messages[2].content.rfind("[computer observation]", 0) == 0);
+    cleanupDirectory(std::filesystem::path(root));
+    cleanupDirectory(std::filesystem::path(checkpointRoot));
+    return 0;
+}
+
 int main() {
     ::SetConsoleOutputCP(CP_UTF8);
     if (testWorkspace() != 0) return 1;
@@ -1262,6 +1370,8 @@ int main() {
     if (testShellSelection() != 0) return 1;
     if (testPlugins() != 0) return 1;
     if (testReadBudgetAndOutline() != 0) return 1;
+    if (testComputerToolRegistration() != 0) return 1;
+    if (testAgentToolRunnerImages() != 0) return 1;
     std::cout << "agent tool tests passed\n";
     return 0;
 }

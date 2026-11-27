@@ -16,8 +16,11 @@
 
 namespace app {
 
-ScheduledRunner::ScheduledRunner(Callback callback)
-    : callback_(std::move(callback)), worker_([this] { workerLoop(); }) {}
+ScheduledRunner::ScheduledRunner(api::HttpTransportFactory& transportFactory,
+                                 Callback callback)
+    : transportFactory_(transportFactory),
+      transport_(transportFactory.create()),
+      callback_(std::move(callback)), worker_([this] { workerLoop(); }) {}
 
 ScheduledRunner::~ScheduledRunner() { shutdown(); }
 
@@ -54,7 +57,7 @@ bool ScheduledRunner::start(const std::string& taskId, const std::string& title,
 
 void ScheduledRunner::cancel() {
     cancelled_ = true;
-    transport_.cancel();
+    transport_->cancel();
     condition_.notify_all();
 }
 
@@ -66,7 +69,7 @@ void ScheduledRunner::shutdown() {
         queue_.clear();
         cancelled_ = true;
     }
-    transport_.cancel();
+    transport_->cancel();
     condition_.notify_all();
     if (worker_.joinable()) worker_.join();
     running_ = false;
@@ -148,7 +151,8 @@ void ScheduledRunner::run(Job job) {
     });
     brokerPtr = &approval;
 
-    AgentService agent(transport_, approval, [&](const ChatEvent& event) {
+    AgentService agent(*transport_, transportFactory_, approval,
+                       [&](const ChatEvent& event) {
         std::lock_guard<std::mutex> lock(mutex);
         switch (event.type) {
             case ChatEvent::Type::AssistantMessage:

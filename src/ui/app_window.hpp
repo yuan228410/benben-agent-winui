@@ -40,6 +40,7 @@
 #include "storage/config_store.hpp"
 #include "storage/mcp_store.hpp"
 #include "storage/secret_store.hpp"
+#include "agent/computer_gateway.hpp"
 #include "storage/tool_plugin_store.hpp"
 #include "ui/markdown.hpp"
 #include "ui/renderer.hpp"
@@ -75,12 +76,14 @@ inline constexpr UINT kSshConnectionsMessage = WM_APP + 23;
 inline constexpr UINT kPortForwardMessage = WM_APP + 26;
 inline constexpr UINT kMcpTestDoneMessage = WM_APP + 24;
 inline constexpr UINT kSubagentMessage = WM_APP + 25;
+inline constexpr UINT kToggleMaximizeMessage = WM_APP + 27;
 
 class AppWindow {
 public:
     using SessionRuntime = ui::SessionRuntime;
 
-    explicit AppWindow(std::unique_ptr<application::AppController> controller = nullptr);
+    explicit AppWindow(std::unique_ptr<application::AppController> controller = nullptr,
+                       agent::ComputerGateway* computer = nullptr);
     ~AppWindow();
     AppWindow(const AppWindow&) = delete;
     AppWindow& operator=(const AppWindow&) = delete;
@@ -220,6 +223,21 @@ private:
         SettingsTab8,
         SettingsTab9,
         SettingsTab10,
+        SettingsTab11,
+        SettingsComputerEnable,
+        SettingsComputerAuto,
+        SettingsComputerVisionAuto,
+        SettingsComputerVisionMain,
+        SettingsComputerVisionSubagent,
+        SettingsComputerWidth960,
+        SettingsComputerWidth1280,
+        SettingsComputerWidth1600,
+        SettingsComputerWidth1920,
+        SettingsComputerSteps25,
+        SettingsComputerSteps50,
+        SettingsComputerSteps100,
+        SettingsComputerUi,
+        SettingsComputerSelf,
         SettingsSubagentSave,
         SettingsSubagentEnable,
         SettingsSubagentReload,
@@ -265,6 +283,9 @@ private:
         SettingsFetchModels,
         SettingsFetchModelList,
         SettingsUseModel,
+        SettingsVisionAuto,
+        SettingsVisionOff,
+        SettingsVisionOn,
         SettingsNewProvider,
         SettingsDeleteProvider,
         Compact,
@@ -316,6 +337,7 @@ private:
         int64_t contextWindow = 0;
         int64_t maxOutputTokens = 0;
         int supportsReasoning = -1;
+        int supportsVision = -1;
         bool checked = false;
     };
 
@@ -553,11 +575,13 @@ private:
     int64_t defaultModelContext(const std::string& modelId) const;
     int64_t defaultModelMaxOutput(const std::string& modelId) const;
     int defaultModelReasoning(const std::string& modelId) const;
+    int defaultModelVision(const std::string& modelId) const;
     void refreshContextFieldFromModel();
     void modelColumnRects(const RECT& row, RECT& check, RECT& name, RECT& context,
-                          RECT& max, RECT& reasoning) const;
+                          RECT& max, RECT& reasoning, RECT& vision) const;
     void positionModelCellEditors();
     void showModelReasoningMenu(int index, POINT screen);
+    void showModelVisionMenu(int index, POINT screen);
     void storeModelCandidatesToActiveProvider();
     void saveModelSettingsFromDialog();
     void applyProviderModelOverrides();
@@ -780,6 +804,7 @@ void toggleSftpHidden();
     ui::Renderer renderer_;
     ui::Theme theme_;
     platform::TrayIcon tray_;
+    platform::WinHttpTransportFactory transportFactory_;
     agent::SshManager ssh_;
     std::unique_ptr<app::ScheduleService> scheduleService_;
     std::unique_ptr<app::SubagentManager> subagents_;
@@ -791,6 +816,7 @@ void toggleSftpHidden();
     agent::MemoryStore memory_;
     storage::SecretStore secrets_;
     std::unique_ptr<application::AppController> controller_;
+    agent::ComputerGateway* computer_ = nullptr;
     app::PersistenceWorker persistence_;
     storage::AppSettings settings_;
     std::string defaultWorkspacePath_;
@@ -964,6 +990,7 @@ void toggleSftpHidden();
     HBRUSH listBrush_ = nullptr;
 
     int dpi_ = 96;
+    bool suppressSizeLayout_ = false;
     Hit hot_ = Hit::None;
     POINT mousePoint_{};
     Hit down_ = Hit::None;
@@ -1202,6 +1229,22 @@ void toggleSftpHidden();
     RECT settingsTabPersona_{};
     RECT settingsTabAppearance_{};
     RECT settingsTabSubagent_{};
+    RECT settingsTabComputer_{};
+    RECT settingsComputerEnable_{};
+    RECT settingsComputerAuto_{};
+    RECT settingsComputerVisionAuto_{};
+    RECT settingsComputerVisionMain_{};
+    RECT settingsComputerVisionSubagent_{};
+    RECT settingsComputerWidth960_{};
+    RECT settingsComputerWidth1280_{};
+    RECT settingsComputerWidth1600_{};
+    RECT settingsComputerWidth1920_{};
+    RECT settingsComputerSteps25_{};
+    RECT settingsComputerSteps50_{};
+    RECT settingsComputerSteps100_{};
+    RECT settingsComputerUi_{};
+    RECT settingsComputerSelf_{};
+    RECT settingsComputerHint_{};
     RECT settingsTabMcp_{};
     RECT settingsSubagentEditor_{};
     RECT settingsSubagentHint_{};
@@ -1365,11 +1408,16 @@ void toggleSftpHidden();
     RECT btnSshClear_{};
     RECT settingsModelFetch_{};
     RECT settingsUseModel_{};
+    int visionDraft_ = -1;
     RECT settingsModelList_{};
     RECT settingsModelListBody_{};
     RECT settingsModelContext_{};
     RECT settingsModelMaxOutput_{};
     RECT settingsModelReasoning_{};
+    RECT settingsVisionLabel_{};
+    RECT settingsVisionAuto_{};
+    RECT settingsVisionOff_{};
+    RECT settingsVisionOn_{};
     RECT settingsToolApprovalLabel_{};
     RECT settingsToolModeStrict_{};
     RECT settingsToolModeStandard_{};
@@ -1411,6 +1459,7 @@ void toggleSftpHidden();
     std::string settingsReasoningDraft_;
     std::string themeDraftId_;
     domain::ApprovalMode approvalModeDraft_ = domain::ApprovalMode::Standard;
+    domain::ComputerUseSettings computerUseDraft_;
     RECT settingsSave_{};
     RECT settingsCancel_{};
     RECT settingsClose_{};

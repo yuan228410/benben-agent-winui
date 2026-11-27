@@ -43,14 +43,26 @@ ModelInfo makeInfo(const std::string& key, const std::string& name, int64_t cont
     return info;
 }
 
+ModelInfo withVision(ModelInfo info) {
+    info.supportsVision = true;
+    return info;
+}
+
 ModelInfo defaultInfo(const std::string& key) {
     if (contains(key, "claude") || contains(key, "anthropic")) {
-        return makeInfo(key, "Claude", 200000, 8192, {"anthropic"}, "default");
+        return withVision(
+            makeInfo(key, "Claude", 200000, 8192, {"anthropic"}, "default"));
     }
     if (contains(key, "deepseek")) {
         const bool reasoner = contains(key, "reasoner");
-        return makeInfo(key, "DeepSeek", 128000, reasoner ? 65536 : 8192,
-                        {"deepseek"}, "default");
+        ModelInfo info = makeInfo(key, "DeepSeek", 128000,
+                                  reasoner ? 65536 : 8192, {"deepseek"},
+                                  "default");
+        if (contains(key, "v4") || contains(key, "flash") ||
+            contains(key, "vl") || contains(key, "vision")) {
+            info.supportsVision = true;
+        }
+        return info;
     }
     if (contains(key, "minimax")) {
         return makeInfo(key, "MiniMax", 256000, 8192, {"minimax"}, "default");
@@ -59,22 +71,32 @@ ModelInfo defaultInfo(const std::string& key) {
         return makeInfo(key, "Kimi", 256000, 8192, {"kimi"}, "default");
     }
     if (contains(key, "gpt-4.1")) {
-        return makeInfo(key, "GPT-4.1", 1047576, 32768, {"openai"}, "default");
+        return withVision(
+            makeInfo(key, "GPT-4.1", 1047576, 32768, {"openai"}, "default"));
     }
     if (contains(key, "gpt-4o") || contains(key, "gpt-4")) {
-        return makeInfo(key, "GPT-4", 128000, 16384, {"openai"}, "default");
+        return withVision(makeInfo(key, "GPT-4", 128000, 16384, {"openai"},
+                                   "default"));
     }
     if (contains(key, "o1") || contains(key, "o3") || contains(key, "o4")) {
         return makeInfo(key, "OpenAI Reasoning", 200000, 100000, {"openai"}, "default");
     }
     if (contains(key, "gemini")) {
-        return makeInfo(key, "Gemini", 1048576, 8192, {}, "default");
+        return withVision(makeInfo(key, "Gemini", 1048576, 8192, {}, "default"));
     }
     if (contains(key, "qwen")) {
-        return makeInfo(key, "Qwen", 131072, 8192, {}, "default");
+        ModelInfo info = makeInfo(key, "Qwen", 131072, 8192, {}, "default");
+        if (contains(key, "vl") || contains(key, "vision")) {
+            info.supportsVision = true;
+        }
+        return info;
     }
     if (contains(key, "glm")) {
-        return makeInfo(key, "GLM", 131072, 8192, {}, "default");
+        ModelInfo info = makeInfo(key, "GLM", 131072, 8192, {}, "default");
+        if (contains(key, "v") || contains(key, "vision")) {
+            info.supportsVision = true;
+        }
+        return info;
     }
     return makeInfo(key, key.empty() ? "fallback" : key, 256000, 8192, {}, "fallback");
 }
@@ -104,6 +126,10 @@ ModelInfo parseModel(const core::Json& raw, const std::string& key, const ModelI
         if (const auto* reasoning = raw.find("supports_reasoning");
             reasoning != nullptr && reasoning->isBool()) {
             info.supportsReasoning = reasoning->boolean(true);
+        }
+        if (const auto* vision = raw.find("supports_vision");
+            vision != nullptr && vision->isBool()) {
+            info.supportsVision = vision->boolean(false);
         }
         if (const auto* providers = raw.find("reasoning_providers");
             providers != nullptr && providers->isArray()) {
@@ -199,6 +225,9 @@ ModelInfo ModelRegistry::resolve(const std::string& model) const {
         }
         if (overrideModel.supportsReasoning >= 0) {
             info.supportsReasoning = overrideModel.supportsReasoning != 0;
+        }
+        if (overrideModel.supportsVision >= 0) {
+            info.supportsVision = overrideModel.supportsVision != 0;
         }
         info.source = "provider";
         break;

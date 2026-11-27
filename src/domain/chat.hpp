@@ -84,6 +84,8 @@ struct Connection {
     std::string apiFormat = "openai-chat-completions";
     std::string reasoningLevel;
     int64_t contextWindow = 0;
+    // -1 = infer from model, 0 = force off, 1 = force on.
+    int supportsVision = -1;
     std::string anthropicVersion = "2023-06-01";
     std::string anthropicAuth = "x-api-key";
 };

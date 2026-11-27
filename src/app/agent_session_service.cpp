@@ -3,21 +3,19 @@
 #include <utility>
 
 #include "agent/ssh.hpp"
-#include "platform/win/winhttp_transport.hpp"
 
 namespace app {
 
-AgentSessionService::AgentSessionService(std::string sessionId,
-                                         ChatCallback chat,
-                                         CompactCallback compact,
-                                         ApprovalBroker::Notify approval,
-                                         agent::SshManager* ssh)
+AgentSessionService::AgentSessionService(
+    std::string sessionId, api::HttpTransportFactory& transportFactory,
+    ChatCallback chat, CompactCallback compact,
+    ApprovalBroker::Notify approval, agent::SshManager* ssh)
     : sessionId_(std::move(sessionId)),
-      transport_(std::make_unique<platform::WinHttpTransport>()),
-      compactTransport_(std::make_unique<platform::WinHttpTransport>()),
+      transport_(transportFactory.create()),
+      compactTransport_(transportFactory.create()),
       approval_(std::make_unique<ApprovalBroker>(std::move(approval))),
-      agent_(std::make_unique<AgentService>(*transport_, *approval_,
-                                            std::move(chat), ssh)),
+      agent_(std::make_unique<AgentService>(*transport_, transportFactory,
+                                            *approval_, std::move(chat), ssh)),
       compact_(std::make_unique<CompactService>(*compactTransport_,
                                                 std::move(compact))) {}
 
@@ -30,13 +28,14 @@ bool AgentSessionService::startTurn(
     domain::ApprovalMode approvalMode, domain::ChatMode mode,
     domain::TodoList todos, std::string scratchDir,
     agent::SubagentGateway* subagents, std::string& error,
-    std::string remoteHostId, std::string remoteRoot) {
+    std::string remoteHostId, std::string remoteRoot,
+    domain::ComputerUseSettings computerUse, agent::ComputerGateway* computer) {
     const bool started = agent_->start(
         std::move(connection), std::move(messages), stream,
         std::move(workspaceUtf8), maxSteps, std::move(systemPrompt),
         std::move(toolPolicy), approvalMode, mode, std::move(todos),
         std::move(scratchDir), sessionId_, subagents, error,
-        std::move(remoteHostId), std::move(remoteRoot));
+        std::move(remoteHostId), std::move(remoteRoot), computerUse, computer);
     turnActive_ = started;
     if (started) streaming_ = false;
     return started;

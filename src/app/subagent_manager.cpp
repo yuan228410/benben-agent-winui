@@ -115,7 +115,7 @@ struct SubagentManager::Task {
     domain::SubagentParentContext parent;
     std::string context;
     std::thread thread;
-    std::unique_ptr<platform::WinHttpTransport> transport;
+    std::unique_ptr<api::HttpTransport> transport;
     std::unique_ptr<ApprovalBroker> approval;
     std::unique_ptr<AgentService> agent;
     std::atomic<bool> cancelRequested{false};
@@ -124,8 +124,11 @@ struct SubagentManager::Task {
 };
 
 SubagentManager::SubagentManager(std::wstring settingsDirectory,
-                                 agent::SshManager* ssh, UpdateCallback callback)
-    : store_(std::move(settingsDirectory)), ssh_(ssh), callback_(std::move(callback)) {
+                                 agent::SshManager* ssh,
+                                 api::HttpTransportFactory& transportFactory,
+                                 UpdateCallback callback)
+    : store_(std::move(settingsDirectory)), ssh_(ssh),
+      transportFactory_(transportFactory), callback_(std::move(callback)) {
     std::string error;
     if (!loadConfig(error) && !error.empty()) {
         config_ = domain::defaultSubagentConfig();
@@ -296,8 +299,8 @@ bool SubagentManager::inspectImage(const domain::ImageInspectRequest& request,
     }
     domain::Connection connection = parent.connection;
     if (!profile.model.empty()) connection.model = profile.model;
-    platform::WinHttpTransport transport;
-    auto client = api::makeChatClient(transport, std::move(connection));
+    auto transport = transportFactory_.create();
+    auto client = api::makeChatClient(*transport, std::move(connection));
     client->setCancellation(cancelled);
     client->setMaxRetries(1);
     client->setTimeoutSeconds(std::max(30, profile.timeoutSeconds));
@@ -415,12 +418,12 @@ void SubagentManager::worker(TaskPtr task) {
 
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        task->transport = std::make_unique<platform::WinHttpTransport>();
+        task->transport = transportFactory_.create();
         task->approval = std::make_unique<ApprovalBroker>(
             [](const ApprovalRequest&) {});
         auto weak = std::weak_ptr<Task>(task);
         task->agent = std::make_unique<AgentService>(
-            *task->transport, *task->approval,
+            *task->transport, transportFactory_, *task->approval,
             [this, weak](const ChatEvent& event) {
                 auto current = weak.lock();
                 if (!current) return;

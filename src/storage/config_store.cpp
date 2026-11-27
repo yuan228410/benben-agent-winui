@@ -112,6 +112,14 @@ bool ConfigStore::load(AppSettings& settings) const {
             value != nullptr && value->isNumber()) {
             settings.connection.contextWindow = value->integer(0);
         }
+        if (const core::Json* value = connection->find("supports_vision")) {
+            if (value->isNumber()) {
+                settings.connection.supportsVision =
+                    std::clamp(static_cast<int>(value->integer(-1)), -1, 1);
+            } else if (value->isBool()) {
+                settings.connection.supportsVision = value->boolean(false) ? 1 : 0;
+            }
+        }
     }
     if (const core::Json* providers = root.find("providers");
         providers != nullptr && providers->isArray()) {
@@ -134,6 +142,14 @@ bool ConfigStore::load(AppSettings& settings) const {
             if (const core::Json* value = entry.find("context_window");
                 value != nullptr && value->isNumber()) {
                 provider.contextWindow = value->integer(0);
+            }
+            if (const core::Json* value = entry.find("supports_vision")) {
+                if (value->isNumber()) {
+                    provider.supportsVision =
+                        std::clamp(static_cast<int>(value->integer(-1)), -1, 1);
+                } else if (value->isBool()) {
+                    provider.supportsVision = value->boolean(false) ? 1 : 0;
+                }
             }
             if (const core::Json* models = entry.find("models");
                 models != nullptr && models->isArray()) {
@@ -159,6 +175,14 @@ bool ConfigStore::load(AppSettings& settings) const {
                     if (const core::Json* value = raw.find("supports_reasoning");
                         value != nullptr && value->isBool()) {
                         model.supportsReasoning = value->boolean(true) ? 1 : 0;
+                    }
+                    if (const core::Json* value = raw.find("supports_vision")) {
+                        if (value->isNumber()) {
+                            model.supportsVision =
+                                std::clamp(static_cast<int>(value->integer(-1)), -1, 1);
+                        } else if (value->isBool()) {
+                            model.supportsVision = value->boolean(false) ? 1 : 0;
+                        }
                     }
                     if (!model.id.empty()) {
                         if (model.name.empty()) model.name = model.id;
@@ -334,6 +358,40 @@ bool ConfigStore::load(AppSettings& settings) const {
         chatMode != nullptr && chatMode->isString()) {
         settings.chatMode = domain::parseChatMode(chatMode->string());
     }
+    if (const core::Json* computer = root.find("computer_use");
+        computer != nullptr && computer->isObject()) {
+        if (const core::Json* enabled = computer->find("enabled");
+            enabled != nullptr && enabled->isBool()) {
+            settings.computerUse.enabled = enabled->boolean(false);
+        }
+        if (const core::Json* fullAuto = computer->find("full_auto");
+            fullAuto != nullptr && fullAuto->isBool()) {
+            settings.computerUse.fullAuto = fullAuto->boolean(true);
+        }
+        if (const core::Json* vision = computer->find("vision_source");
+            vision != nullptr && vision->isString()) {
+            settings.computerUse.visionSource =
+                domain::parseComputerVisionSource(vision->string());
+        }
+        if (const core::Json* width = computer->find("screenshot_width");
+            width != nullptr && width->isNumber()) {
+            settings.computerUse.screenshotWidth =
+                std::clamp(static_cast<int>(width->integer(1280)), 320, 4096);
+        }
+        if (const core::Json* steps = computer->find("max_steps");
+            steps != nullptr && steps->isNumber()) {
+            settings.computerUse.maxSteps =
+                std::clamp(static_cast<int>(steps->integer(100)), 1, 100);
+        }
+        if (const core::Json* ui = computer->find("ui_automation");
+            ui != nullptr && ui->isBool()) {
+            settings.computerUse.uiAutomation = ui->boolean(true);
+        }
+        if (const core::Json* self = computer->find("include_self");
+            self != nullptr && self->isBool()) {
+            settings.computerUse.includeSelf = self->boolean(false);
+        }
+    }
     settings.toolSettings.clear();
     if (const core::Json* tools = root.find("tool_settings");
         tools != nullptr && tools->isObject()) {
@@ -367,6 +425,7 @@ bool ConfigStore::save(const AppSettings& settings) const {
         provider.apiFormat = settings.connection.apiFormat;
         provider.reasoningLevel = settings.connection.reasoningLevel;
         provider.contextWindow = settings.connection.contextWindow;
+        provider.supportsVision = settings.connection.supportsVision;
         providers.push_back(std::move(provider));
     }
     std::string activeProvider = settings.activeProvider;
@@ -402,6 +461,7 @@ bool ConfigStore::save(const AppSettings& settings) const {
     connection.set("api_format", core::Json(settings.connection.apiFormat));
     connection.set("reasoning_level", core::Json(settings.connection.reasoningLevel));
     connection.set("context_window", core::Json(settings.connection.contextWindow));
+    connection.set("supports_vision", core::Json(settings.connection.supportsVision));
     root.set("connection", std::move(connection));
     core::Json providerArray = core::Json::makeArray();
     for (const auto& provider : providers) {
@@ -413,6 +473,7 @@ bool ConfigStore::save(const AppSettings& settings) const {
         entry.set("api_format", core::Json(provider.apiFormat));
         entry.set("reasoning_level", core::Json(provider.reasoningLevel));
         entry.set("context_window", core::Json(provider.contextWindow));
+        entry.set("supports_vision", core::Json(provider.supportsVision));
         core::Json models = core::Json::makeArray();
         for (const auto& model : provider.models) {
             core::Json item = core::Json::makeObject();
@@ -423,6 +484,9 @@ bool ConfigStore::save(const AppSettings& settings) const {
             if (model.supportsReasoning >= 0) {
                 item.set("supports_reasoning",
                          core::Json(model.supportsReasoning != 0));
+            }
+            if (model.supportsVision >= 0) {
+                item.set("supports_vision", core::Json(model.supportsVision));
             }
             models.push(std::move(item));
         }
@@ -483,6 +547,18 @@ bool ConfigStore::save(const AppSettings& settings) const {
     root.set("tool_settings", std::move(toolSettings));
     root.set("approval_mode", core::Json(domain::approvalModeName(settings.approvalMode)));
     root.set("chat_mode", core::Json(domain::chatModeName(settings.chatMode)));
+    core::Json computer = core::Json::makeObject();
+    computer.set("enabled", core::Json(settings.computerUse.enabled));
+    computer.set("full_auto", core::Json(settings.computerUse.fullAuto));
+    computer.set("vision_source",
+                 core::Json(domain::computerVisionSourceName(
+                     settings.computerUse.visionSource)));
+    computer.set("screenshot_width",
+                 core::Json(settings.computerUse.screenshotWidth));
+    computer.set("max_steps", core::Json(settings.computerUse.maxSteps));
+    computer.set("ui_automation", core::Json(settings.computerUse.uiAutomation));
+    computer.set("include_self", core::Json(settings.computerUse.includeSelf));
+    root.set("computer_use", std::move(computer));
     root.set("show_thinking", core::Json(settings.showThinking));
     core::Json appearance = core::Json::makeObject();
     appearance.set("theme", core::Json(settings.themeId.empty() ? "light-mist"

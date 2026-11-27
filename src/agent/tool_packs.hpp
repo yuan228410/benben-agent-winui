@@ -15,6 +15,7 @@ inline constexpr const char* kCoding = "coding";
 inline constexpr const char* kOps = "ops";
 inline constexpr const char* kRemote = "remote";
 inline constexpr const char* kLife = "life";
+inline constexpr const char* kComputer = "computer";
 
 const std::vector<std::string>& all();
 const std::vector<std::string>& professional();

@@ -8,10 +8,10 @@
 #include "application/app_snapshot.hpp"
 #include "application/persona_defaults.hpp"
 #include "application/persona_service.hpp"
+#include "application/ports/config_repository.hpp"
 #include "application/ports/persona_repository.hpp"
 #include "application/ports/session_repository.hpp"
 #include "domain/session.hpp"
-#include "storage/config_store.hpp"
 
 namespace application {
 
@@ -21,10 +21,10 @@ public:
 
     AppController(PersonaRepository& personaRepository,
                   SessionRepository& sessionRepository,
-                  storage::ConfigStore& configStore);
+                  ConfigRepository& configRepository);
 
-    bool loadSettings(storage::AppSettings& settings) const;
-    bool saveSettings(const storage::AppSettings& settings) const;
+    bool loadSettings(domain::AppSettings& settings) const;
+    bool saveSettings(const domain::AppSettings& settings) const;
     const std::wstring& settingsDirectory() const;
     const std::wstring& personaPath() const { return service_.personaPath(); }
     bool resetStorage(std::string& error) const;
@@ -108,7 +108,7 @@ private:
 
     PersonaService service_;
     SessionRepository& sessions_;
-    storage::ConfigStore& configStore_;
+    ConfigRepository& configRepository_;
     EventSink eventSink_;
 };
 

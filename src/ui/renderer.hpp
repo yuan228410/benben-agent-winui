@@ -111,6 +111,7 @@ private:
     std::unordered_map<std::string, core::ComPtr<IDWriteTextFormat>> formats_;
     bool square_ = false;
     bool fullPaint_ = true;
+    bool software_ = false;
 };
 
 }  // namespace ui

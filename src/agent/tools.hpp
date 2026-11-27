@@ -20,7 +20,12 @@
 #include "core/json.hpp"
 #include "domain/chat.hpp"
 #include "domain/plan.hpp"
+#include "domain/settings.hpp"
 #include "domain/subagent.hpp"
+
+namespace api {
+class HttpTransportFactory;
+}
 
 namespace agent {
 
@@ -29,10 +34,12 @@ class MemoryStore;
 class SshManager;
 class RemoteWorkspace;
 class EditCheckpointStore;
+class ComputerGateway;
 
 struct ToolResult {
     bool ok = false;
     std::string content;
+    std::vector<std::string> images;
 };
 
 struct ToolContext {
@@ -55,6 +62,11 @@ struct ToolContext {
     std::function<void(int, const std::string&)> onProgress;
     EditCheckpointStore* checkpoints = nullptr;
     std::string sessionId;
+    api::HttpTransportFactory* httpFactory = nullptr;
+    ComputerGateway* computer = nullptr;
+    domain::ComputerUseSettings computerUse;
+    bool includeComputerImages = false;
+    bool useVisionSubagent = false;
 };
 
 inline bool toolTimeExpired(const ToolContext& context) {

@@ -4,9 +4,11 @@
 
 namespace app {
 
-ScheduleService::ScheduleService(DueCallback due, DoneCallback done)
+ScheduleService::ScheduleService(api::HttpTransportFactory& transportFactory,
+                                 DueCallback due, DoneCallback done)
     : scheduler_(std::make_unique<Scheduler>(std::move(due))),
-      runner_(std::make_unique<ScheduledRunner>(std::move(done))) {}
+      runner_(std::make_unique<ScheduledRunner>(transportFactory,
+                                                std::move(done))) {}
 
 ScheduleService::~ScheduleService() { shutdown(); }
 

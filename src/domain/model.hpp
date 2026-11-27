@@ -16,6 +16,7 @@ struct ModelInfo {
     int64_t contextWindow = 256000;
     int64_t maxOutputTokens = 8192;
     bool supportsReasoning = true;
+    bool supportsVision = false;
     std::vector<std::string> reasoningProviders;
     std::string source = "default";
 };
@@ -26,6 +27,7 @@ struct ModelOverride {
     int64_t contextWindow = 0;
     int64_t maxOutputTokens = 0;
     int supportsReasoning = -1;
+    int supportsVision = -1;
 };
 
 struct ContextUsage {

@@ -13,7 +13,6 @@
 #include "domain/approval.hpp"
 #include "domain/chat.hpp"
 #include "domain/persona.hpp"
-#include "platform/win/winhttp_transport.hpp"
 
 namespace app {
 
@@ -31,7 +30,7 @@ class ScheduledRunner {
 public:
     using Callback = std::function<void(const ScheduledResult&)>;
 
-    explicit ScheduledRunner(Callback callback);
+    ScheduledRunner(api::HttpTransportFactory& transportFactory, Callback callback);
     ~ScheduledRunner();
     ScheduledRunner(const ScheduledRunner&) = delete;
     ScheduledRunner& operator=(const ScheduledRunner&) = delete;
@@ -63,7 +62,8 @@ private:
     void workerLoop();
     void run(Job job);
 
-    platform::WinHttpTransport transport_;
+    api::HttpTransportFactory& transportFactory_;
+    std::unique_ptr<api::HttpTransport> transport_;
     Callback callback_;
     std::thread worker_;
     std::mutex mutex_;

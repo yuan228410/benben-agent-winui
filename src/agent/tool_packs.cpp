@@ -7,8 +7,10 @@ namespace agent {
 namespace toolpacks {
 namespace {
 
-const std::vector<std::string> kAll = {kCore, kCoding, kOps, kRemote, kLife};
-const std::vector<std::string> kProfessional = {kCoding, kOps, kRemote, kLife};
+const std::vector<std::string> kAll = {kCore, kCoding, kOps, kRemote, kLife,
+                                       kComputer};
+const std::vector<std::string> kProfessional = {kCoding, kOps, kRemote, kLife,
+                                                kComputer};
 
 }  // namespace
 
@@ -32,6 +34,7 @@ std::string label(const std::string& pack) {
     if (value == kOps) return "运维";
     if (value == kRemote) return "远程开发";
     if (value == kLife) return "生活办公";
+    if (value == kComputer) return "桌面控制";
     return pack;
 }
 

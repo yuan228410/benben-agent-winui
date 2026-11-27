@@ -36,7 +36,7 @@ struct McpServerStatus {
 
 class McpClient {
 public:
-    McpClient();
+    explicit McpClient(api::HttpTransportFactory* transportFactory = nullptr);
     ~McpClient();
     McpClient(const McpClient&) = delete;
     McpClient& operator=(const McpClient&) = delete;
@@ -82,6 +82,7 @@ private:
     std::string readBuffer_;
     int nextId_ = 1;
 
+    api::HttpTransportFactory* transportFactory_ = nullptr;
     std::unique_ptr<api::HttpTransport> httpGet_;
     std::unique_ptr<api::HttpTransport> httpPost_;
     std::unique_ptr<api::HttpStream> sseStream_;
@@ -100,6 +101,7 @@ private:
 class McpManager {
 public:
     static McpManager& instance();
+    void setTransportFactory(api::HttpTransportFactory* factory);
     std::vector<std::string> load(const std::wstring& path);
     void shutdown();
 
@@ -109,6 +111,7 @@ public:
 
 private:
     McpManager() = default;
+    api::HttpTransportFactory* transportFactory_ = nullptr;
     std::vector<std::shared_ptr<McpClient>> clients_;
     std::mutex loadMutex_;
     mutable std::mutex statusMutex_;

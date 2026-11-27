@@ -1,7 +1,8 @@
 @echo off
 setlocal
-set PATH=C:\Users\Administrator\scoop\apps\msys2\current\ucrt64\bin;%PATH%
 cd /d %~dp0
+call "%~dp0tools\find-msys2.bat"
+if errorlevel 1 goto :fail
 echo [DEBUG] configuring...
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBENBEN_STATIC=ON
 if errorlevel 1 goto :fail

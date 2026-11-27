@@ -17,7 +17,8 @@ public:
     using DueCallback = Scheduler::Callback;
     using DoneCallback = ScheduledRunner::Callback;
 
-    ScheduleService(DueCallback due, DoneCallback done);
+    ScheduleService(api::HttpTransportFactory& transportFactory,
+                    DueCallback due, DoneCallback done);
     ~ScheduleService();
     ScheduleService(const ScheduleService&) = delete;
     ScheduleService& operator=(const ScheduleService&) = delete;

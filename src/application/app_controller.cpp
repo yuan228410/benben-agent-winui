@@ -6,20 +6,20 @@ namespace application {
 
 AppController::AppController(PersonaRepository& personaRepository,
                              SessionRepository& sessionRepository,
-                             storage::ConfigStore& configStore)
+                             ConfigRepository& configRepository)
     : service_(personaRepository), sessions_(sessionRepository),
-      configStore_(configStore) {}
+      configRepository_(configRepository) {}
 
-bool AppController::loadSettings(storage::AppSettings& settings) const {
-    return configStore_.load(settings);
+bool AppController::loadSettings(domain::AppSettings& settings) const {
+    return configRepository_.load(settings);
 }
 
-bool AppController::saveSettings(const storage::AppSettings& settings) const {
-    return configStore_.save(settings);
+bool AppController::saveSettings(const domain::AppSettings& settings) const {
+    return configRepository_.save(settings);
 }
 
 const std::wstring& AppController::settingsDirectory() const {
-    return configStore_.directory();
+    return configRepository_.directory();
 }
 
 bool AppController::resetStorage(std::string& error) const {

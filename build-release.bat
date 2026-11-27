@@ -1,7 +1,8 @@
 @echo off
 setlocal
-set PATH=C:\Users\Administrator\scoop\apps\msys2\current\ucrt64\bin;%PATH%
 cd /d %~dp0
+call "%~dp0tools\find-msys2.bat"
+if errorlevel 1 goto :fail
 if /I "%~1"=="--upx" set BENBEN_UPX=1
 echo [RELEASE] configuring...
 cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DBENBEN_STATIC=ON

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <memory>
 #include <string>
 #include <utility>
@@ -45,6 +46,13 @@ public:
     virtual std::unique_ptr<HttpStream> open(const HttpRequest& request,
                                              HttpResponse& response, std::string& error) = 0;
     virtual void cancel() = 0;
+    virtual void setCancellation(const std::atomic<bool>* flag) { (void)flag; }
+};
+
+class HttpTransportFactory {
+public:
+    virtual ~HttpTransportFactory() = default;
+    virtual std::unique_ptr<HttpTransport> create() const = 0;
 };
 
 }  // namespace api

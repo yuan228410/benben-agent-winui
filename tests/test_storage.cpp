@@ -82,6 +82,13 @@ int testConfigWorkspaces() {
     settings.approvalMode = domain::ApprovalMode::FullAccess;
     settings.chatMode = domain::ChatMode::Plan;
     settings.sftpShowHidden = true;
+    settings.computerUse.enabled = true;
+    settings.computerUse.fullAuto = false;
+    settings.computerUse.visionSource = domain::ComputerVisionSource::Subagent;
+    settings.computerUse.screenshotWidth = 1600;
+    settings.computerUse.maxSteps = 80;
+    settings.computerUse.uiAutomation = false;
+    settings.computerUse.includeSelf = true;
     settings.toolSettings["run_command"] = storage::ToolSetting{true, true};
     settings.collapsedWorkspaces = {"default|w1", "p2|w3"};
     settings.window.sidebarWidth = 333;
@@ -99,6 +106,7 @@ int testConfigWorkspaces() {
     firstModel.contextWindow = 64000;
     firstModel.maxOutputTokens = 4096;
     firstModel.supportsReasoning = 0;
+    firstModel.supportsVision = 0;
     first.models.push_back(firstModel);
     storage::ProviderProfile second;
     second.id = "p2";
@@ -120,6 +128,7 @@ int testConfigWorkspaces() {
     settings.connection.name = "Two";
     settings.connection.baseUrl = second.baseUrl;
     settings.connection.model = "model-b";
+    settings.connection.supportsVision = 1;
     CHECK(store.save(settings));
     storage::AppSettings loaded;
     CHECK(store.load(loaded));
@@ -128,6 +137,18 @@ int testConfigWorkspaces() {
     CHECK(loaded.approvalMode == domain::ApprovalMode::FullAccess);
     CHECK(loaded.chatMode == domain::ChatMode::Plan);
     CHECK(loaded.sftpShowHidden);
+    CHECK(loaded.connection.supportsVision == 1);
+    CHECK(loaded.providers.size() == 2);
+    CHECK(loaded.providers[0].models.size() == 1);
+    CHECK(loaded.providers[0].models[0].supportsVision == 0);
+    CHECK(loaded.computerUse.enabled);
+    CHECK(!loaded.computerUse.fullAuto);
+    CHECK(loaded.computerUse.visionSource ==
+          domain::ComputerVisionSource::Subagent);
+    CHECK(loaded.computerUse.screenshotWidth == 1600);
+    CHECK(loaded.computerUse.maxSteps == 80);
+    CHECK(!loaded.computerUse.uiAutomation);
+    CHECK(loaded.computerUse.includeSelf);
     CHECK(loaded.toolSettings["run_command"].enabled);
     CHECK(loaded.toolSettings["run_command"].needsApproval);
     CHECK(loaded.collapsedWorkspaces.size() == 2);
@@ -221,9 +242,14 @@ int testSessionStore() {
     CHECK(loaded[1].content == "这是回答");
     CHECK(loaded[1].reasoning == "思考过程");
 
+    domain::Message preserved;
+    preserved.role = "user";
+    preserved.content = "__old_transcript_marker__";
+    CHECK(store.appendMessage(meta, preserved, error));
+
     domain::Message tail;
     tail.role = "user";
-    tail.content = "保留的尾部问题";
+    tail.content = "保留的尾部消息";
     domain::CompactInfo info;
     info.beforeMessages = 8;
     info.afterMessages = 2;
@@ -244,7 +270,19 @@ int testSessionStore() {
     CHECK(loaded[0].compactInfo.beforeTokens == 12000);
     CHECK(loaded[0].compactInfo.afterTokens == 3000);
     CHECK(loaded[0].compactInfo.trigger == "manual");
-    CHECK(loaded[1].content == "保留的尾部问题");
+    CHECK(loaded[1].content == "保留的尾部消息");
+
+    std::ifstream raw(std::filesystem::path(core::toWide(meta.path)), std::ios::binary);
+    CHECK(raw.good());
+    std::string rawText;
+    std::string rawLine;
+    while (std::getline(raw, rawLine)) {
+        rawText += rawLine;
+        rawText.push_back('\n');
+    }
+    CHECK(rawText.find("__old_transcript_marker__") != std::string::npos);
+    CHECK(rawText.find("压缩后的摘要") != std::string::npos);
+    raw.close();
 
     CHECK(store.remove(meta));
     CHECK(!std::filesystem::exists(sidecar));
